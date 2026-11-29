@@ -81,6 +81,22 @@ export default function MachineDetail() {
 
   const clock = useDisplayClock(machine?.plant_timezone);
 
+  // useInstance retains the displayed instance while a new route loads. A
+  // recorded read belongs only to the settled route and its current client.
+  const loaded = instanceQuery.data as typeof machine;
+  const replayClientId =
+    instanceQuery.isSuccess &&
+    instanceQuery.isFetchedAfterMount &&
+    instanceQuery.fetchStatus === 'idle' &&
+    !instanceQuery.isPlaceholderData &&
+    machine?.active === true &&
+    String(machine.pk) === id &&
+    loaded?.active === true &&
+    loaded.pk === machine.pk &&
+    loaded.client === machine.client
+      ? loaded.client
+      : null;
+
   // R6 P08: a pump's process schematic is its station's mimic for its bay,
   // and it lives inside Equipment view rather than as a competing tab.
   const schematic =
@@ -302,6 +318,7 @@ export default function MachineDetail() {
           <MachineHealthPanel
             key={machine.pk}
             machineId={machine.pk}
+            replayClientId={replayClientId}
             mimicHref={
               machine.asset_type === 'pumphouse'
                 ? `/machines/machine/${machine.pk}/mimic`
@@ -352,6 +369,7 @@ export default function MachineDetail() {
     ];
   }, [
     machine,
+    replayClientId,
     schematic?.stationId,
     schematic?.unit,
     detailsLeft,

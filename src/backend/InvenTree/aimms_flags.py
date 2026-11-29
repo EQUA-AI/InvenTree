@@ -121,6 +121,14 @@ REGISTRY: tuple[FlagEntry, ...] = (
     ),
     # --- Django plane (the historic settings.py bridge, order preserved) ---
     FlagEntry(
+        'AIMMS_REPLAY_TELEMETRY_READ_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_replay_telemetry_read_enabled',
+        description='Read locally admitted machine recordings; never enables replay ingress',
+    ),
+    FlagEntry(
         'AIMMS_CAPTURE_STORAGE_ALIAS',
         'str',
         'default',
@@ -379,6 +387,18 @@ REGISTRY: tuple[FlagEntry, ...] = (
             'IoT: scheduled read-only Cosmos pumphouse station polling '
             '(assets.tasks.poll_cosmos_pumphouse_sources); off until estate '
             'onboarding, activation and identity gates pass'
+        ),
+    ),
+    FlagEntry(
+        'AIMMS_FOUNDRY_NOTIFICATIONS_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_foundry_notifications_enabled',
+        description=(
+            'Development only: accept signed Foundry SHADOW threshold-candidate '
+            'summaries at /api/integrations/foundry/notifications/ and place '
+            'them in the notification feed; off answers 404'
         ),
     ),
     FlagEntry(

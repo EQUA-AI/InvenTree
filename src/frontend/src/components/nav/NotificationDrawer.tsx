@@ -3,6 +3,7 @@ import {
   ActionIcon,
   Alert,
   Anchor,
+  Badge,
   Center,
   Divider,
   Drawer,
@@ -36,6 +37,7 @@ import { eventModified } from '@lib/functions/Navigation';
 import { api } from '../../App';
 import { useUserState } from '../../states/UserState';
 import { notificationLink } from './notificationLink';
+import { isShadowCandidate } from './shadowNotification';
 
 /**
  * Render a single notification entry in the drawer
@@ -50,6 +52,7 @@ function NotificationEntry({
   onOpen: () => void;
 }>) {
   const navigate = useNavigate();
+  const shadow = isShadowCandidate(notification);
 
   let link = notification.target?.link;
 
@@ -78,9 +81,24 @@ function NotificationEntry({
         <Tooltip
           label={notification.message}
           position='bottom-end'
-          hidden={!notification.message}
+          hidden={!notification.message || shadow}
         >
           <Stack gap={2}>
+            {shadow && (
+              <Group gap={4} wrap='nowrap'>
+                <Badge
+                  size='xs'
+                  variant='outline'
+                  color='gray'
+                  aria-label='shadow-candidate'
+                >
+                  {t`SHADOW · Recorded telemetry`}
+                </Badge>
+                <Badge size='xs' variant='light' color='gray'>
+                  {t`Not a confirmed fault`}
+                </Badge>
+              </Group>
+            )}
             <Anchor
               href={destination?.href ?? '#'}
               underline='hover'
@@ -99,6 +117,11 @@ function NotificationEntry({
             >
               <Text size='sm'>{notification.name}</Text>
             </Anchor>
+            {shadow && notification.message && (
+              <Text size='xs' c='dimmed'>
+                {notification.message}
+              </Text>
+            )}
             <Text size='xs'>{notification.age_human}</Text>
           </Stack>
         </Tooltip>

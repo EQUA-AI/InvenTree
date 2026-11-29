@@ -45,6 +45,7 @@ import { HealthQuerySection } from './HealthQuerySection';
 import { HealthSourceStatusTable } from './HealthSourceStatus';
 import { HealthSummaryPanel } from './HealthSummary';
 import classes from './HealthSummary.module.css';
+import { MachineRecordedReplay } from './MachineRecordedReplay';
 import { MonitoringContinuityNotice } from './MonitoringContinuity';
 import { RetainedHealthEvidence } from './RetainedHealthEvidence';
 import { SignalEvidence } from './SignalEvidence';
@@ -68,9 +69,11 @@ import { AlarmNoteModal } from './mimic/AlarmNoteModal';
  */
 export function MachineHealthPanel({
   machineId,
+  replayClientId = null,
   mimicHref = null
 }: Readonly<{
   machineId: number;
+  replayClientId?: number | null;
   /**
    * Where this machine's mimic is: a station's own tab, or a pump's process
    * schematic inside Equipment view. Null when it has none.
@@ -166,6 +169,9 @@ export function MachineHealthPanel({
     queryClient.invalidateQueries({ queryKey: ['machine-metrics'] });
     queryClient.invalidateQueries({ queryKey: ['machine-health-signals'] });
     queryClient.invalidateQueries({ queryKey: ['machine-health-anomalies'] });
+    queryClient.invalidateQueries({
+      queryKey: ['machine-health-recorded-replay', machineId]
+    });
     queryClient.invalidateQueries({
       queryKey: ['machine-health-trend', machineId]
     });
@@ -455,6 +461,12 @@ export function MachineHealthPanel({
       </Stack>
 
       <RetainedHealthEvidence machineId={machineId} />
+      {replayClientId != null && (
+        <MachineRecordedReplay
+          machineId={machineId}
+          clientId={replayClientId}
+        />
+      )}
       {summary && (
         <Stack gap='sm'>
           <Title order={4}>{t`Source connections`}</Title>

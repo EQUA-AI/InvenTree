@@ -326,6 +326,7 @@ INSTALLED_APPS = [
     'assets.apps.AssetsConfig',
     'legacy_boundary.apps.LegacyBoundaryConfig',
     'integration_state.apps.IntegrationStateConfig',
+    'foundry_notifications.apps.FoundryNotificationsConfig',
     'approvals.apps.ApprovalsConfig',
     'repair.apps.RepairConfig',
     'aichat.apps.AIChatConfig',
@@ -1294,6 +1295,9 @@ OAUTH2_CHECK_EXCLUDED = [  # This setting mutes schema checks for these rule/met
     # user, and the authentication boundary is the HMAC signature over the raw
     # body. There is no user session to attach an oauth2 scope to.
     '/api/machine-health/ingest/{source_id}/:post',
+    # Same scheme, development only: a Foundry producer signs the raw body with
+    # its own HMAC secret (foundry_notifications.authentication).
+    '/api/integrations/foundry/notifications/:post',
     '/api/part/verification/decisions/{did}/:get',
     '/api/part/verification/decisions/{did}/uses/:get',
     '/api/part/verification/sessions/:get',
@@ -1473,6 +1477,33 @@ for _aimms_entry in _aimms_django_flags():
             _aimms_entry.env_name, _aimms_entry.config_key, _aimms_entry.default
         )
     globals()[_aimms_entry.env_name] = _aimms_value
+
+
+def _foundry_notification_secrets() -> dict:
+    """Producer HMAC secrets keyed by secret_ref, from deployment secrets only.
+
+    Never logged. Anything other than a JSON object of string -> string yields
+    an empty mapping, and the receiver then fails closed.
+    """
+    import json as _json
+
+    raw = os.environ.get('AIMMS_FOUNDRY_NOTIFICATION_SECRETS', '')
+    if not raw:
+        return {}
+    try:
+        value = _json.loads(raw)
+    except ValueError:
+        logger.error('AIMMS_FOUNDRY_NOTIFICATION_SECRETS is not valid JSON; ignored')
+        return {}
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        logger.error('AIMMS_FOUNDRY_NOTIFICATION_SECRETS must map strings; ignored')
+        return {}
+    return value
+
+
+AIMMS_FOUNDRY_NOTIFICATION_SECRETS = _foundry_notification_secrets()
 
 # The maintenance scope resolver is never inherited from the environment under
 # test. tasks.scope.scope_for_actor prefers a configured resolver OVER an actor's

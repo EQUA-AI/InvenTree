@@ -1,0 +1,77 @@
+/* One semantic table: compact columns when there is room and labelled rows
+   when there isn't. No duplicate mobile values or horizontal pan to find a time. */
+.panel {
+	container-type: inline-size;
+	min-width: 0;
+}
+.provenance {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+	gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+	margin: 0;
+	padding-top: var(--mantine-spacing-xs);
+	border-top: 1px solid var(--mantine-color-default-border);
+}
+.provenance > div,
+.provenance dd {
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.exact {
+	font-family: var(--mantine-font-family-monospace);
+	font-variant-numeric: tabular-nums;
+}
+.readings {
+	min-width: 0;
+}
+.table td {
+	overflow-wrap: anywhere;
+	vertical-align: middle;
+}
+@container (max-width: 42rem) {
+	.table,
+	.table tbody {
+		display: block;
+	}
+	.table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+		overflow: hidden;
+	}
+	.table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		padding: var(--mantine-spacing-xs);
+	}
+	.table tbody td {
+		min-width: 0;
+		padding: 0;
+		border: 0;
+	}
+	.table tbody td:first-child {
+		padding-bottom: .25rem;
+		font-weight: 600;
+	}
+	.table td[data-label] {
+		display: grid;
+		grid-template-columns: minmax(4rem, 32%) minmax(0, 1fr);
+		gap: var(--mantine-spacing-xs);
+		align-items: baseline;
+		justify-items: start;
+		margin-block: 2px;
+	}
+	.table td[data-label] > * {
+		min-width: 0;
+		max-width: 100%;
+		text-align: start;
+	}
+	.table td[data-label]::before {
+		content: attr(data-label) / "";
+		font: var(--mantine-font-size-xs) / 1.5 var(--mantine-font-family);
+		color: var(--mantine-color-text);
+		text-align: start;
+	}
+}

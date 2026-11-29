@@ -197,6 +197,7 @@ export enum ApiEndpoints {
   asset_machine_part_list = 'assets/parts/',
   asset_machine_part_detail = 'assets/parts/:id/',
   machine_health_summary = 'machine-health/machines/:id/health/',
+  machine_health_recorded_replay = 'machine-health/machines/:id/health/recorded-replay/',
   machine_health_signals = 'machine-health/machines/:id/health/signals/',
   machine_health_anomalies = 'machine-health/machines/:id/health/anomalies/',
   machine_health_anomaly_acknowledge = 'machine-health/machines/:id/health/anomalies/:anomalyId/acknowledge/',

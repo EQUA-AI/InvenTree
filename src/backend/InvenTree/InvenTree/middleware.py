@@ -280,6 +280,24 @@ class Check2FAMiddleware(MiddlewareMixin):
 
     def enforce_2fa(self, request):
         """Use setting to check if MFA should be enforced."""
+        match = getattr(request, 'resolver_match', None)
+        if (
+            request.method == 'GET'
+            and match is not None
+            and match.url_name == 'machine-health-recorded-replay'
+        ):
+            from machine_health.replay_read_api import ReplayReadView
+
+            if getattr(match.func, 'cls', None) is ReplayReadView:
+                # Read the MFA policy without initializing it on a replay GET.
+                return get_global_setting(
+                    'LOGIN_ENFORCE_MFA',
+                    None,
+                    'INVENTREE_LOGIN_ENFORCE_MFA',
+                    create=False,
+                    cache=False,
+                )
+
         return get_global_setting(
             'LOGIN_ENFORCE_MFA', None, 'INVENTREE_LOGIN_ENFORCE_MFA'
         )

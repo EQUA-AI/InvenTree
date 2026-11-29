@@ -38,6 +38,7 @@ from InvenTree.mixins import ListAPI
 
 from .connectors.webhook import WebhookAuthError, verify_delivery
 from .mimic_api import StationMimic
+from .replay_read_api import ReplayReadView
 from .serializers import (
     HealthEvidenceSnapshotSerializer,
     MachineAnomalySerializer,
@@ -738,6 +739,11 @@ machine_health_api_urls = [
         'machines/<int:pk>/health/',
         include([
             path('', MachineHealthSummary.as_view(), name='machine-health-summary'),
+            path(
+                'recorded-replay/',
+                ReplayReadView.as_view(),
+                name='machine-health-recorded-replay',
+            ),
             path('test-alarm/', MachineTestAlarm.as_view(), name='machine-test-alarm'),
             path(
                 'signals/',

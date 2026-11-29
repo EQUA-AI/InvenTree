@@ -342,6 +342,12 @@ def get_ruleset_ignore() -> list[str]:
         'assets_machineanomaly',
         'assets_machinesignalbinding',
         'assets_machinesignalstate',
+        # Producer registry and receipts: written only by the authenticated
+        # receiver and a management command; feed recipients are gated by the
+        # work_order role and client grants in foundry_notifications.services.
+        'foundry_notifications_foundrynotificationproducer',
+        'foundry_notifications_foundrynotificationproducer_allowed_machines',
+        'foundry_notifications_foundryshadownotification',
         'part_partcandidateevaluation',
         'part_partverificationcommand',
         'part_partverificationdecision',

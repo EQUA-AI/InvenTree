@@ -1,0 +1,166 @@
+"""Default-off, machine-scoped GET for recorded data, never live telemetry."""
+
+from django.conf import settings
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.backends.db import SessionStore
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.db import DatabaseError
+from django.http import Http404, JsonResponse
+from django.utils.crypto import constant_time_compare
+
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
+from oauth2_provider.contrib.rest_framework.permissions import (
+    TokenMatchesOASRequirements,
+)
+from oauth2_provider.models import get_access_token_model
+from rest_framework.authentication import (
+    SessionAuthentication,
+    get_authorization_header,
+)
+from rest_framework.exceptions import (
+    AuthenticationFailed,
+    NotAuthenticated,
+    NotFound,
+    PermissionDenied,
+)
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.renderers import JSONRenderer
+from rest_framework.response import Response
+from rest_framework.views import APIView, exception_handler
+from tasks.scope import scoped_machines
+
+from assets.integration_authority import integration_actor_from_request
+from InvenTree.permissions import InvenTreeTokenMatchesOASRequirements, map_scope
+from users.authentication import ExtendedOAuth2Authentication
+
+
+class _ReadScopes(InvenTreeTokenMatchesOASRequirements, TokenMatchesOASRequirements):
+    """Keep the native non-OAuth policy and a denying OAuth scope fallback."""
+
+
+def _authorized_machine(request, pk):
+    """Apply the native machine-health scope to a current Work viewer."""
+    actor = integration_actor_from_request(request, required_role='work_order')
+    if actor is None:
+        raise NotFound
+    if isinstance(request.successful_authenticator, SessionAuthentication):
+        # Cached request.user alone survives logout. Read the authoritative
+        # database session without rotating, writing or flushing it.
+        key = getattr(getattr(request, 'session', None), 'session_key', None)
+        if not key or settings.SESSION_ENGINE not in (
+            'django.contrib.sessions.backends.db',
+            'django.contrib.sessions.backends.cached_db',
+        ):
+            raise NotFound
+        login = SessionStore(session_key=key).load()
+        if (
+            login.get(SESSION_KEY) != str(actor.pk)
+            or login.get(BACKEND_SESSION_KEY) not in settings.AUTHENTICATION_BACKENDS
+            or not constant_time_compare(
+                login.get(HASH_SESSION_KEY, ''), actor.get_session_auth_hash()
+            )
+        ):
+            raise NotFound
+    elif isinstance(request.successful_authenticator, ExtendedOAuth2Authentication):
+        # Native authority rechecks token scope and expiry. Bind the row to the
+        # presented credential too: its PK can survive reissuance. Never put
+        # the bearer value in SQL filters or diagnostics.
+        parts = get_authorization_header(request).split()
+        current = (
+            get_access_token_model()
+            .objects.filter(pk=request.auth.pk, user_id=actor.pk)
+            .values_list('token', flat=True)
+            .first()
+        )
+        if (
+            not current
+            or len(parts) != 2
+            or parts[0].lower() != b'bearer'
+            or not constant_time_compare(current, parts[1])
+        ):
+            raise NotFound
+    return scoped_machines(actor).filter(pk=pk, active=True, client__active=True)
+
+
+def _not_found():
+    """Use identical JSON for the disabled view, authentication and object denials."""
+    return JsonResponse({'detail': 'Not found.'}, status=404)
+
+
+def _unavailable():
+    return Response({'detail': 'Replay data unavailable.'}, status=503)
+
+
+class ReplayReadView(APIView):
+    """Read with the deployment's native session or explicit OAuth bearer."""
+
+    http_method_names = ['get']
+    renderer_classes = [JSONRenderer]
+    permission_classes = [IsAuthenticated, _ReadScopes]
+    required_alternate_scopes = map_scope(roles=['work_order'])
+
+    def initialize_request(self, request, *args, **kwargs):
+        """Choose one configured transport. Never authenticate a header as a cookie."""
+        header = request.headers.get('Authorization')
+        if header is None:
+            chosen = SessionAuthentication
+        elif header.partition(' ')[0].lower() == 'bearer':
+            chosen = ExtendedOAuth2Authentication
+        else:
+            chosen = None
+        # Other credential paths can write (e.g. API token last_seen). Do not
+        # install any authenticator that the deployment disabled.
+        self.authentication_classes = tuple(
+            cls for cls in self.authentication_classes if cls is chosen
+        )
+        return super().initialize_request(request, *args, **kwargs)
+
+    def get_exception_handler(self):
+        """Use DRF's handler, not the project's reporting/DB-writing error hook."""
+        return exception_handler
+
+    def dispatch(self, request, *args, **kwargs):
+        """When disabled, do not construct authenticators or inspect the session."""
+        if getattr(settings, 'AIMMS_REPLAY_TELEMETRY_READ_ENABLED', False) is True:
+            response = super().dispatch(request, *args, **kwargs)
+        else:
+            response = _not_found()
+            response['Allow'] = 'GET'
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def handle_exception(self, exc):
+        """Do not disclose which authority check failed, or database diagnostics."""
+        if isinstance(
+            exc,
+            (
+                AuthenticationFailed,
+                NotAuthenticated,
+                PermissionDenied,
+                DjangoPermissionDenied,
+                Http404,
+                NotFound,
+            ),
+        ):
+            return _not_found()
+        if isinstance(exc, DatabaseError):
+            return _unavailable()
+        return super().handle_exception(exc)
+
+    @extend_schema(
+        responses={
+            200: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+            503: OpenApiTypes.OBJECT,
+        }
+    )
+    def get(self, request, pk):
+        """A withheld recording must never be presented as an empty machine."""
+        if type(pk) is not int or not 0 < pk < 2**63:
+            raise NotFound
+        if not _authorized_machine(request, pk).exists():
+            raise NotFound
+        # No Foundry replay source is configured. Do not fall back to a local
+        # snapshot or infer that no recording exists.
+        return _unavailable()

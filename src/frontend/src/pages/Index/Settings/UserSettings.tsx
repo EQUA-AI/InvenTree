@@ -112,7 +112,12 @@ export default function UserSettings() {
         icon: <IconBellCog />,
         content: (
           <Stack gap='md'>
-            <UserSettingList keys={['NOTIFY_MACHINE_ALARMS']} />
+            <UserSettingList
+              keys={[
+                'NOTIFY_MACHINE_ALARMS',
+                'NOTIFY_FOUNDRY_SHADOW_CANDIDATES'
+              ]}
+            />
             <PluginSettingsGroup
               mixin='notification'
               global={false}

@@ -22,6 +22,7 @@ import assets.api
 import build.api
 import common.api
 import company.api
+import foundry_notifications.api
 import importer.api
 import InvenTree.logging  # noqa: F401 - ensure logging handlers are registered
 import machine.api
@@ -72,6 +73,10 @@ apipatterns = [
     path('tasks/', include(tasks.api.tasks_api_urls)),
     path('assets/', include(assets.api.assets_api_urls)),
     path('integration/palantir/', include('integration_state.palantir_api')),
+    path(
+        'integrations/foundry/',
+        include(foundry_notifications.api.foundry_notification_urls),
+    ),
     path('approvals/', include(approvals.api.approvals_api_urls)),
     path('repair/', include(repair.api.repair_api_urls)),
     path('maintenance/', include(repair.api.maintenance_api_urls)),

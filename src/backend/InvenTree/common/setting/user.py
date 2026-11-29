@@ -297,6 +297,15 @@ USER_SETTINGS: dict[str, InvenTreeSettingsKeyType] = {
         'default': True,
         'validator': bool,
     },
+    'NOTIFY_FOUNDRY_SHADOW_CANDIDATES': {
+        'name': _('Shadow threshold-candidate notifications'),
+        'description': _(
+            'Be told about recorded-data SHADOW threshold candidates on machines '
+            'you can view. These are not confirmed faults or alarms'
+        ),
+        'default': True,
+        'validator': bool,
+    },
     'LAST_USED_PRINTING_MACHINES': {
         'name': _('Last used printing machines'),
         'description': _('Save the last used printing machines for a user'),

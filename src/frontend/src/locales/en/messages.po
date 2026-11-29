@@ -32973,3 +32973,154 @@ msgstr "Source unavailable under current access or source state."
 msgid "Synthetic fixture"
 msgstr "Synthetic fixture"
 
+#: src/pages/assets/health/MachineRecordedReplay.tsx:44
+msgid "Close recorded replay"
+msgstr "Close recorded replay"
+
+#: src/pages/assets/health/MachineRecordedReplay.tsx:44
+msgid "Inspect recorded replay"
+msgstr "Inspect recorded replay"
+
+#: src/pages/assets/health/MachineRecordedReplay.tsx:64
+msgid "Loading recorded replay…"
+msgstr "Loading recorded replay…"
+
+#: src/pages/assets/health/MachineRecordedReplay.tsx:76
+msgid "Retry recorded replay"
+msgstr "Retry recorded replay"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:51
+msgid "No data"
+msgstr "No data"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:55
+msgid "Number"
+msgstr "Number"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:57
+msgid "Boolean"
+msgstr "Boolean"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:59
+msgid "Text"
+msgstr "Text"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:61
+msgid "No value"
+msgstr "No value"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:63
+msgid "Invalid value"
+msgstr "Invalid value"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:72
+msgid "Replay window (as of, UTC)"
+msgstr "Replay window (as of, UTC)"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:76
+msgid "Run ID"
+msgstr "Run ID"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:77
+msgid "Source (local ref)"
+msgstr "Source (local ref)"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:78
+msgid "Producer (local ref)"
+msgstr "Producer (local ref)"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:80
+msgid "Mapping observed (UTC)"
+msgstr "Mapping observed (UTC)"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:85
+msgid "Mapping basis"
+msgstr "Mapping basis"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:86
+msgid "Local at admission · Historical mapping not verified"
+msgstr "Local at admission · Historical mapping not verified"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:123
+msgid "Recorded replay"
+msgstr "Recorded replay"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:126
+msgid "Not live"
+msgstr "Not live"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:129
+msgid "Recorded replay readings"
+msgstr "Recorded replay readings"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:136
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:229
+msgid "No recorded snapshot"
+msgstr "No recorded snapshot"
+
+#. placeholder {0}: validated.rows.length
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:145
+msgid "{0, plural, one {# sensor} other {# sensors}}"
+msgstr "{0, plural, one {# sensor} other {# sensors}}"
+
+#. placeholder {0}: validated.inactiveCount
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:150
+msgid "{0} inactive"
+msgstr "{0} inactive"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:164
+msgid "Read-only recorded values. Replay window is producer-declared, not a sensor timestamp or equipment status."
+msgstr "Read-only recorded values. Replay window is producer-declared, not a sensor timestamp or equipment status."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:165
+msgid "Read-only recorded values. Does not represent equipment status."
+msgstr "Read-only recorded values. Does not represent equipment status."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:180
+msgid "Replay data unavailable."
+msgstr "Replay data unavailable."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:183
+msgid "Recorded replay readings cannot be shown. Absence of recorded values is not established."
+msgstr "Recorded replay readings cannot be shown. Absence of recorded values is not established."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:216
+msgid "Recorded replay telemetry"
+msgstr "Recorded replay telemetry"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:230
+msgid "No sensors in recorded replay"
+msgstr "No sensors in recorded replay"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:234
+msgid "No recorded replay snapshot or configured sensors are present for this scope."
+msgstr "No recorded replay snapshot or configured sensors are present for this scope."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:235
+msgid "This admitted recorded replay snapshot contains 0 configured sensors for the winning source inventory."
+msgstr "This admitted recorded replay snapshot contains 0 configured sensors for the winning source inventory."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:243
+msgid "No recorded snapshot. Configured sensor bindings are listed below with no recorded values."
+msgstr "No recorded snapshot. Configured sensor bindings are listed below with no recorded values."
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:260
+msgid "Recorded replay sensor readings"
+msgstr "Recorded replay sensor readings"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:270
+#: src/pages/assets/health/ReplayRecordedPanel.tsx:361
+msgid "Reported time"
+msgstr "Reported time"
+
+#: src/pages/assets/health/MachineRecordedReplay.tsx
+msgid "Stored replay snapshot"
+msgstr "Stored replay snapshot"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx
+msgid "Recording source"
+msgstr "Recording source"
+
+#: src/pages/assets/health/ReplayRecordedPanel.tsx
+msgid "Recorded import (OSDK)"
+msgstr "Recorded import (OSDK)"
