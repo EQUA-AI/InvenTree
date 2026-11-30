@@ -223,7 +223,7 @@ COPY --from=palantir_sdk_runtime /usr/local/bin/python3.13 /usr/local/bin/python
 COPY --from=palantir_sdk_runtime /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/libpython3.13.so.1.0
 COPY --from=palantir_sdk_runtime /usr/local/lib/python3.13 /usr/local/lib/python3.13
 COPY --from=palantir_sdk_runtime /opt/aimms-palantir-sdk /opt/aimms-palantir-sdk
-RUN /opt/aimms-palantir-sdk/bin/python -I -c "import importlib.metadata; from aimms_backend_staging_sdk.ontology.objects import aimmsMachine; assert importlib.metadata.version('aimms_backend_staging_sdk') == '0.2.0'; assert aimmsMachine.api_name() == 'aimmsMachine'; assert aimmsMachine.primary_key() == 'machineKey'"
+RUN /opt/aimms-palantir-sdk/bin/python -I -c "import importlib.metadata; from aimms_backend_staging_sdk.ontology.objects import AimmsMachineSensor, aimmsMachine; assert importlib.metadata.version('aimms_backend_staging_sdk') == '0.4.0'; assert AimmsMachineSensor.api_name() == 'AimmsMachineSensor'; assert aimmsMachine.api_name() == 'aimmsMachine'; assert aimmsMachine.primary_key() == 'machineKey'"
 
 FROM builder_stage AS dev
 

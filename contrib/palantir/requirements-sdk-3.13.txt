@@ -1,5 +1,5 @@
-aimms-backend-staging-sdk==0.2.0 \
-    --hash=sha256:4a9f65678bfe0a38a9e171e77b965e7f5fcd815d920d41c0979054605a815af8
+aimms-backend-staging-sdk==0.4.0 \
+    --hash=sha256:15c9a195d7212586d71545c5063923d3f923b46d43780eb8f6e6350eee5ca395
 aioitertools==0.13.0 \
     --hash=sha256:0be0292b856f08dfac90e31f4739432f4cb6d7520ab9eb73e143f4f2fa5259be
 annotated-types==0.8.0 \
@@ -16,8 +16,8 @@ ciso8601==2.4.1 \
     --hash=sha256:8dbc1398f42bfa719f6a1c53757f7b5bfa7b71a4380e229e6c146d5f9c5035f3
 foundry-platform-sdk==1.111.0 \
     --hash=sha256:7a4f4556e3c00aa8e48e59172365999f1bb4468e862a25490f665c2a5b6f78b1
-foundry-sdk-runtime==2.249.0 \
-    --hash=sha256:f8553645a6061982fd44b1deaa84a798c531f74072dd023d4f773abfe1321075
+foundry-sdk-runtime==2.251.0 \
+    --hash=sha256:6dc3a8f5c18a1129670f8621705a94b9b5632512eccfdab2b64b564fdd4a8b58
 h11==0.16.0 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
 httpcore==1.0.9 \
