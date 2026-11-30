@@ -44,10 +44,7 @@ from machine_health.connectors.base import (
     MIN_SERIES_POINTS,
     get_connector,
 )
-from machine_health.connectors.cosmos_pumphouse import (
-    CosmosPumphouseConnector,
-    PollBudgetError,
-)
+from machine_health.connectors.cosmos_pumphouse import PollBudgetError
 from machine_health.services.display_time import (
     LIVE_WINDOW_SECONDS,
     display_shift,
@@ -249,9 +246,7 @@ def read_series(
                 )
             continue
 
-        if long_read_deadline is not None and isinstance(
-            connector, CosmosPumphouseConnector
-        ):
+        if long_read_deadline is not None and hasattr(connector, 'deadline'):
             connector.deadline = min(
                 connector.deadline or long_read_deadline, long_read_deadline
             )

@@ -54,7 +54,12 @@ def poll_cosmos_pumphouse_sources():
     from ingesting the same station. It expires after a crashed worker. Neither
     the network read nor the whole sweep holds a database transaction open.
     """
-    if not settings.AIMMS_COSMOS_PUMPHOUSE_ENABLED:
+    enabled_types = set()
+    if settings.AIMMS_COSMOS_PUMPHOUSE_ENABLED:
+        enabled_types |= {'cosmos_pumphouse', 'cosmos_pumphouse_replay'}
+    if getattr(settings, 'AIMMS_FOUNDRY_PUMPHOUSE_ENABLED', False):
+        enabled_types.add('foundry_pumphouse')
+    if not enabled_types:
         return 0
 
     deadline = time.monotonic() + RUN_BUDGET_SECONDS
@@ -64,7 +69,7 @@ def poll_cosmos_pumphouse_sources():
         .filter(
             active=True,
             source__active=True,
-            source__connector_type__in=PUMPHOUSE_CONNECTOR_TYPES,
+            source__connector_type__in=enabled_types & PUMPHOUSE_CONNECTOR_TYPES,
         )
         .order_by(F('last_poll_at').asc(nulls_first=True), 'pk')
     )

@@ -217,6 +217,11 @@ def live_status(station, *, now=None):
             last_error_code or source.last_error_code or 'SOURCE_UNAVAILABLE'
         )
     last_observed_at = to_display(binding_facts['latest'], shift)
+    polling_enabled = bool(
+        getattr(settings, 'AIMMS_FOUNDRY_PUMPHOUSE_ENABLED', False)
+        if source is not None and source.connector_type == 'foundry_pumphouse'
+        else settings.AIMMS_COSMOS_PUMPHOUSE_ENABLED
+    )
     return {
         **presentation_metadata(shift),
         'last_observed_at': last_observed_at,
@@ -227,12 +232,9 @@ def live_status(station, *, now=None):
         if recorded_telemetry_as_live()
         else None,
         'activated': checkpoint is not None and bound > 0,
-        'polling_enabled': settings.AIMMS_COSMOS_PUMPHOUSE_ENABLED,
+        'polling_enabled': polling_enabled,
         'enabled': bool(
-            (
-                settings.AIMMS_COSMOS_PUMPHOUSE_ENABLED
-                or (recorded_telemetry_as_live() and shift)
-            )
+            (polling_enabled or (recorded_telemetry_as_live() and shift))
             and checkpoint
             and checkpoint.source.active
             and station.active

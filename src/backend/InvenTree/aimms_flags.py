@@ -390,6 +390,18 @@ REGISTRY: tuple[FlagEntry, ...] = (
         ),
     ),
     FlagEntry(
+        'AIMMS_FOUNDRY_PUMPHOUSE_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_foundry_pumphouse_enabled',
+        description=(
+            'IoT: scheduled read-only Palantir Foundry pumphouse station polling '
+            '(assets.tasks.poll_cosmos_pumphouse_sources for foundry_pumphouse '
+            'sources); off by default'
+        ),
+    ),
+    FlagEntry(
         'AIMMS_FOUNDRY_NOTIFICATIONS_ENABLED',
         'bool',
         False,

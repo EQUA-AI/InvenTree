@@ -218,14 +218,19 @@ ConnectorType = TypeVar('ConnectorType', bound=HealthConnector)
 _BUILTIN_MODULES = (
     'machine_health.connectors.cosmos_pumphouse',
     'machine_health.connectors.cosmos_replay',
+    'machine_health.connectors.foundry_pumphouse',
 )
 _loaded = False
 
-#: Adapters that read a pumphouse station out of a Cosmos container. They share a
-#: constructor signature and an ingestion checkpoint, so every caller that
-#: resolves one must accept any of them - naming a single key would silently skip
-#: a station whose source is configured for one of the others.
-PUMPHOUSE_CONNECTOR_TYPES = frozenset({'cosmos_pumphouse', 'cosmos_pumphouse_replay'})
+#: Adapters that read a pumphouse station out of a Cosmos container or Foundry
+#: Ontology. They share a constructor signature and an ingestion checkpoint, so
+#: every caller that resolves one must accept any of them - naming a single key
+#: would silently skip a station whose source is configured for one of the others.
+PUMPHOUSE_CONNECTOR_TYPES = frozenset({
+    'cosmos_pumphouse',
+    'cosmos_pumphouse_replay',
+    'foundry_pumphouse',
+})
 
 
 def pumphouse_connector_class(connector_type: str):
