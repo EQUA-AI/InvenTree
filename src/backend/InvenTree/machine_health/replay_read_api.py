@@ -1,11 +1,15 @@
 """Default-off, machine-scoped GET for recorded data, never live telemetry."""
 
+from collections import deque
+from threading import BoundedSemaphore, Lock
+from time import monotonic
+
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db import DatabaseError
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.crypto import constant_time_compare
 
 from drf_spectacular.types import OpenApiTypes
@@ -24,6 +28,7 @@ from rest_framework.exceptions import (
     NotFound,
     PermissionDenied,
 )
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -32,11 +37,18 @@ from tasks.scope import scoped_machines
 
 from assets.integration_authority import integration_actor_from_request
 from InvenTree.permissions import InvenTreeTokenMatchesOASRequirements, map_scope
+from machine_health import recorded_snapshot as recorded
 from users.authentication import ExtendedOAuth2Authentication
 
 
 class _ReadScopes(InvenTreeTokenMatchesOASRequirements, TokenMatchesOASRequirements):
     """Keep the native non-OAuth policy and a denying OAuth scope fallback."""
+
+
+class _ReplayNegotiation(DefaultContentNegotiation):
+    def filter_renderers(self, renderers, format):
+        # No URL-selected formats. Check the query after establishing authority.
+        return renderers
 
 
 def _authorized_machine(request, pk):
@@ -92,11 +104,72 @@ def _unavailable():
     return Response({'detail': 'Replay data unavailable.'}, status=503)
 
 
+def _limited():
+    return Response({'detail': 'Replay read limit reached.'}, status=429)
+
+
+class _ReadBudget:
+    """One process-wide budget. No identities, payloads, waits or key growth."""
+
+    def __init__(self):
+        self.slots = BoundedSemaphore(2)
+        self.lock = Lock()
+        self.starts = deque(maxlen=60)
+
+    def allow_read(self):
+        with self.lock:
+            now = monotonic()
+            while self.starts and self.starts[0] <= now - 60:
+                self.starts.popleft()
+            if len(self.starts) == self.starts.maxlen:
+                return False
+            self.starts.append(now)
+            return True
+
+
+_budget = _ReadBudget()
+
+
+def _scope(request, pk):
+    scope = _authorized_machine(request, pk).values_list('client_id', 'pk').first()
+    if scope is None:
+        raise NotFound
+    return scope
+
+
+def _require_current(request, scope):
+    if _scope(request, scope[1]) != scope:
+        raise NotFound
+
+
+def _snapshot_response(request, scope, source, cursor):
+    # Treat source exceptions as opaque, even when a source uses an exception
+    # type with a special meaning to DRF. Keep native fences outside these blocks.
+    try:
+        descriptor = recorded.select_frame(
+            source.catalog(scope, recorded.MAX_BYTES), scope, cursor
+        )
+    except Exception:
+        return _unavailable()
+    if not _budget.allow_read():
+        return _limited()
+    _require_current(request, scope)
+    try:
+        raw = recorded.checked_frame(
+            source.frame(scope, descriptor['frame_id'], recorded.MAX_BYTES), descriptor
+        )
+        return HttpResponse(raw, content_type='application/json')
+    except Exception:
+        return _unavailable()
+
+
 class ReplayReadView(APIView):
     """Read with the deployment's native session or explicit OAuth bearer."""
 
     http_method_names = ['get']
+    source = None
     renderer_classes = [JSONRenderer]
+    content_negotiation_class = _ReplayNegotiation
     permission_classes = [IsAuthenticated, _ReadScopes]
     required_alternate_scopes = map_scope(roles=['work_order'])
 
@@ -151,7 +224,9 @@ class ReplayReadView(APIView):
     @extend_schema(
         responses={
             200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
             404: OpenApiTypes.OBJECT,
+            429: OpenApiTypes.OBJECT,
             503: OpenApiTypes.OBJECT,
         }
     )
@@ -161,6 +236,26 @@ class ReplayReadView(APIView):
             raise NotFound
         if not _authorized_machine(request, pk).exists():
             raise NotFound
-        # No Foundry replay source is configured. Do not fall back to a local
-        # snapshot or infer that no recording exists.
-        return _unavailable()
+        source = getattr(self, 'source', None)
+        if source is None:
+            return _unavailable()
+        params = request.query_params
+        cursor = params.get('cursor')
+        if params and (
+            set(params) != {'cursor'}
+            or len(params.getlist('cursor')) != 1
+            or not recorded.valid_cursor(cursor)
+        ):
+            return Response({'detail': 'Invalid replay query.'}, status=400)
+        if not _budget.slots.acquire(blocking=False):
+            return _limited()
+        try:
+            admitted = _budget.allow_read()
+            scope = _scope(request, pk)
+            if not admitted:
+                return _limited()
+            response = _snapshot_response(request, scope, source, cursor)
+            _require_current(request, scope)
+            return response
+        finally:
+            _budget.slots.release()

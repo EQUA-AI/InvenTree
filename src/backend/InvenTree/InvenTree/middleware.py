@@ -225,9 +225,12 @@ class Check2FAMiddleware(MiddlewareMixin):
 
     def on_require_2fa(self, request: HttpRequest) -> HttpResponse:
         """Force user to mfa activation."""
-        return JsonResponse(
+        response = JsonResponse(
             {'id': 'mfa_register', 'error': self.require_2fa_message}, status=401
         )
+        if self._is_replay_get(request):
+            response['Cache-Control'] = 'private, no-store'
+        return response
 
     def is_allowed_page(self, request: HttpRequest) -> bool:
         """Check if the current page can be accessed without mfa."""
@@ -278,8 +281,9 @@ class Check2FAMiddleware(MiddlewareMixin):
             return self.on_require_2fa(request)
         return None
 
-    def enforce_2fa(self, request):
-        """Use setting to check if MFA should be enforced."""
+    @staticmethod
+    def _is_replay_get(request: HttpRequest) -> bool:
+        """Match only a GET routed to the recorded replay view."""
         match = getattr(request, 'resolver_match', None)
         if (
             request.method == 'GET'
@@ -288,15 +292,20 @@ class Check2FAMiddleware(MiddlewareMixin):
         ):
             from machine_health.replay_read_api import ReplayReadView
 
-            if getattr(match.func, 'cls', None) is ReplayReadView:
-                # Read the MFA policy without initializing it on a replay GET.
-                return get_global_setting(
-                    'LOGIN_ENFORCE_MFA',
-                    None,
-                    'INVENTREE_LOGIN_ENFORCE_MFA',
-                    create=False,
-                    cache=False,
-                )
+            return getattr(match.func, 'cls', None) is ReplayReadView
+        return False
+
+    def enforce_2fa(self, request):
+        """Use setting to check if MFA should be enforced."""
+        if self._is_replay_get(request):
+            # Read the MFA policy without initializing it on a replay GET.
+            return get_global_setting(
+                'LOGIN_ENFORCE_MFA',
+                None,
+                'INVENTREE_LOGIN_ENFORCE_MFA',
+                create=False,
+                cache=False,
+            )
 
         return get_global_setting(
             'LOGIN_ENFORCE_MFA', None, 'INVENTREE_LOGIN_ENFORCE_MFA'
