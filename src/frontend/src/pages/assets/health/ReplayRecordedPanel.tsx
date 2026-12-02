@@ -67,32 +67,47 @@ function readingStatusLabel(
 function RecordingProvenance({
   recording
 }: Readonly<{ recording: ReplayRecordingMetadata }>) {
-  const fields = [
+  const fields: {
+    label: string;
+    value: string;
+    timestamp?: boolean;
+    prose?: boolean;
+  }[] = [
     {
       label: t`Replay window (as of, UTC)`,
       value: recording.replay_as_of,
       timestamp: true
     },
-    { label: t`Run ID`, value: recording.run_id },
-    { label: t`Source (local ref)`, value: recording.source_ref },
-    { label: t`Producer (local ref)`, value: recording.producer_ref },
-    {
-      label: t`Mapping observed (UTC)`,
-      value: recording.mapping_observed_at,
-      timestamp: true
-    },
-    {
-      label: t`Mapping basis`,
-      value: t`Local at admission · Historical mapping not verified`,
-      prose: true
-    }
+    { label: t`Run ID`, value: recording.run_id }
   ];
-  if (recording.origin === 'OSDK_PULL_V1') {
+  if (recording.origin === 'FOUNDRY_DIRECT_V1') {
     fields.push({
       label: t`Recording source`,
-      value: t`Recorded import (OSDK)`,
+      value: 'Foundry',
       prose: true
     });
+  } else {
+    fields.push(
+      { label: t`Source (local ref)`, value: recording.source_ref },
+      { label: t`Producer (local ref)`, value: recording.producer_ref },
+      {
+        label: t`Mapping observed (UTC)`,
+        value: recording.mapping_observed_at,
+        timestamp: true
+      },
+      {
+        label: t`Mapping basis`,
+        value: t`Local at admission · Historical mapping not verified`,
+        prose: true
+      }
+    );
+    if (recording.origin === 'OSDK_PULL_V1') {
+      fields.push({
+        label: t`Recording source`,
+        value: t`Recorded import (OSDK)`,
+        prose: true
+      });
+    }
   }
   return (
     <dl className={classes.provenance}>

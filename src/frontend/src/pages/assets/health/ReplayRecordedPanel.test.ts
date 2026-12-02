@@ -210,6 +210,49 @@ const VALID_RECORDING: ReplayRecordingContract = Object.freeze({
   mapping_observed_at: '2026-04-13T09:15:22.654321Z'
 });
 
+it('renders Foundry provenance and exact recorded values in the existing panel', () => {
+  const recording = {
+    origin: 'FOUNDRY_DIRECT_V1',
+    replay_as_of: '2031-02-03T04:05:06.123Z',
+    run_id: VALID_RECORDING.run_id
+  };
+  const observed = '2031-02-03T05:05:06.122999999+01:00';
+  const payload = {
+    mode: 'RECORDED_REPLAY',
+    is_live: false,
+    state: 'SNAPSHOT',
+    recording,
+    sensors: [
+      makeSnapshotSensor({
+        binding_id: 11,
+        display_name: 'Historical pressure',
+        numberText: '-0.0012300e-04',
+        event_time_candidate: observed
+      }),
+      makeSnapshotSensor({
+        binding_id: 12,
+        display_name: 'No sample',
+        state: 'NO_DATA'
+      })
+    ]
+  };
+  expect(parseRecordedReplayPayload(payload)?.state).toBe('SNAPSHOT');
+  const html = renderPanel(readyProps(payload));
+  expect(nonTableText(html)).toContain('Recording source Foundry');
+  expect(nonTableText(html)).not.toContain('Producer (local ref)');
+  expect(findSensorRow(html, 'Historical pressure')).toContain(
+    '-0.0012300e-04'
+  );
+  expect(html).toContain(observed);
+  expect(findSensorRow(html, 'No sample')).toContain('No data');
+  expect(
+    parseRecordedReplayPayload({
+      ...payload,
+      recording: { ...recording, source_ref: '123' }
+    })
+  ).toBeNull();
+});
+
 function makeSnapshotSensor(
   overrides: Partial<ReplaySnapshotSensorContract> & {
     binding_id: number;

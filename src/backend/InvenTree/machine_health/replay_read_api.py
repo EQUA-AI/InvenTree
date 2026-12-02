@@ -1,5 +1,6 @@
 """Default-off, machine-scoped GET for recorded data, never live telemetry."""
 
+import os
 from collections import deque
 from threading import BoundedSemaphore, Lock
 from time import monotonic
@@ -9,6 +10,7 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db import DatabaseError
+from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.crypto import constant_time_compare
 
@@ -35,8 +37,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 from tasks.scope import scoped_machines
 
+from assets.health_models import MachineSignalBinding
 from assets.integration_authority import integration_actor_from_request
 from InvenTree.permissions import InvenTreeTokenMatchesOASRequirements, map_scope
+from machine_health import foundry_recorded
 from machine_health import recorded_snapshot as recorded
 from users.authentication import ExtendedOAuth2Authentication
 
@@ -163,6 +167,60 @@ def _snapshot_response(request, scope, source, cursor):
         return _unavailable()
 
 
+def _binding_inventory(scope, config):
+    """Only current, scoped binding metadata; never select signal values."""
+    client_id, machine_id = scope
+    rows = list(
+        MachineSignalBinding.objects
+        .filter(
+            Q(source__client_id=client_id) | Q(source__client_id__isnull=True),
+            machine_id=machine_id,
+            machine__client_id=client_id,
+            machine__uuid=config['machineIncarnation'],
+            machine__active=True,
+            source_id=config['nativeSourceId'],
+            source__active=True,
+        )
+        .order_by('pk')
+        .values_list('pk', 'source_id', 'external_key', 'active')[
+            : recorded.MAX_BINDINGS + 1
+        ]
+    )
+    if len(rows) != config['sensorCount']:
+        return None
+    return {bid: (sid, key, active) for bid, sid, key, active in rows}
+
+
+def _foundry_snapshot_response(request, scope, raw_selector, cursor):
+    """One pinned capture; an unknown or ACL-masked result is not empty."""
+    try:
+        config = foundry_recorded.selector(raw_selector)
+    except (ValueError, TypeError, OverflowError):
+        return _unavailable()
+    if (config['clientId'], config['machineId']) != tuple(map(str, scope)) or (
+        cursor is not None and cursor[:16] != config['replayAsOf'][:16]
+    ):
+        return _unavailable()
+    bindings = _binding_inventory(scope, config)
+    if bindings is None:
+        return _unavailable()
+    # The first budget entry covers the token request; this covers the GET.
+    if not _budget.allow_read():
+        return _limited()
+    # Native authority must still hold after configuration and binding reads.
+    _require_current(request, scope)
+    try:
+        foundry = foundry_recorded.fetch(config['snapshotKey'])
+        raw = foundry_recorded.project(config, foundry, bindings)
+    except Exception:
+        # Provider/runtime errors never disclose values, metadata or credentials.
+        return _unavailable()
+    _require_current(request, scope)
+    if _binding_inventory(scope, config) != bindings:
+        return _unavailable()
+    return HttpResponse(raw, content_type='application/json')
+
+
 class ReplayReadView(APIView):
     """Read with the deployment's native session or explicit OAuth bearer."""
 
@@ -237,7 +295,10 @@ class ReplayReadView(APIView):
         if not _authorized_machine(request, pk).exists():
             raise NotFound
         source = getattr(self, 'source', None)
-        if source is None:
+        selector = (
+            os.environ.get(foundry_recorded.SELECTOR_ENV) if source is None else None
+        )
+        if source is None and not selector:
             return _unavailable()
         params = request.query_params
         cursor = params.get('cursor')
@@ -254,7 +315,10 @@ class ReplayReadView(APIView):
             scope = _scope(request, pk)
             if not admitted:
                 return _limited()
-            response = _snapshot_response(request, scope, source, cursor)
+            if source is None:
+                response = _foundry_snapshot_response(request, scope, selector, cursor)
+            else:
+                response = _snapshot_response(request, scope, source, cursor)
             _require_current(request, scope)
             return response
         finally:

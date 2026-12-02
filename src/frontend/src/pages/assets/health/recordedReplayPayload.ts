@@ -3,7 +3,7 @@ import {
   replayReading
 } from './replayReadingPresentation';
 
-export type ReplayRecordingMetadata = Readonly<{
+type ReplayLegacyRecordingMetadata = Readonly<{
   replay_as_of: string;
   run_id: string;
   source_ref: string;
@@ -13,6 +13,16 @@ export type ReplayRecordingMetadata = Readonly<{
   mapping_observed_at: string;
   origin?: 'OSDK_PULL_V1';
 }>;
+
+type ReplayFoundryRecordingMetadata = Readonly<{
+  origin: 'FOUNDRY_DIRECT_V1';
+  replay_as_of: string;
+  run_id: string;
+}>;
+
+export type ReplayRecordingMetadata =
+  | ReplayLegacyRecordingMetadata
+  | ReplayFoundryRecordingMetadata;
 
 export type ReplayNoSnapshotSensor = Readonly<{
   binding_id: number;
@@ -114,6 +124,7 @@ const RECORDING_KEYS = new Set([
   'mapping_observed_at'
 ]);
 const PULL_RECORDING_KEYS = new Set([...RECORDING_KEYS, 'origin']);
+const FOUNDRY_RECORDING_KEYS = new Set(['origin', 'replay_as_of', 'run_id']);
 
 const NO_SNAPSHOT_SENSOR_KEYS = new Set([
   'binding_id',
@@ -289,6 +300,14 @@ function isValidReportedTimestamp(value: unknown): value is string {
 
 function validateRecording(raw: unknown): ReplayRecordingMetadata | null {
   if (!isPlainRecord(raw)) return null;
+  const { replay_as_of, run_id } = raw;
+  if (!isCanonicalUtcInstant(replay_as_of)) return null;
+  if (typeof run_id !== 'string' || !CANONICAL_UUID.test(run_id)) return null;
+  if (raw.origin === 'FOUNDRY_DIRECT_V1') {
+    return hasExactKeys(raw, FOUNDRY_RECORDING_KEYS)
+      ? { origin: raw.origin, replay_as_of, run_id }
+      : null;
+  }
   const hasOrigin = 'origin' in raw;
   if (
     !hasExactKeys(raw, hasOrigin ? PULL_RECORDING_KEYS : RECORDING_KEYS) ||
@@ -298,8 +317,6 @@ function validateRecording(raw: unknown): ReplayRecordingMetadata | null {
   }
 
   const {
-    replay_as_of,
-    run_id,
     source_ref,
     producer_ref,
     mapping_basis,
@@ -307,8 +324,6 @@ function validateRecording(raw: unknown): ReplayRecordingMetadata | null {
     mapping_observed_at
   } = raw;
 
-  if (!isCanonicalUtcInstant(replay_as_of)) return null;
-  if (typeof run_id !== 'string' || !CANONICAL_UUID.test(run_id)) return null;
   if (
     typeof source_ref !== 'string' ||
     !POSITIVE_DECIMAL_REF.test(source_ref)
