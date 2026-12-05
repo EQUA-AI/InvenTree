@@ -36,6 +36,42 @@ logger = logging.getLogger(__name__)
 LEGACY_DIAGNOSTIC_TOOLS: tuple[Any, ...] = ()
 
 
+def scoped_anomaly_requested(run, pinned_workflow):
+    """Choose the read-only rail before any model sees operational evidence."""
+    import re
+
+    from ai.core.tools.capabilities import _write_intent
+
+    if (
+        run.modality != "text"
+        or pinned_workflow not in (None, "wf1")
+        or _write_intent(run.content.casefold()) is not None
+    ):
+        return False
+    if getattr(getattr(run.route, "mode", None), "value", None) == "advisory_intent":
+        return False
+    if getattr(getattr(run.task_intent, "effect", None), "value", None) == "effect_request":
+        return False
+    reasons = tuple(getattr(r, "value", r) for r in getattr(run.route, "reason_codes", ()))
+    topic = bool(
+        re.search(
+            r"\b(?:anomal(?:y|ies)|alarm|breach|telemetry|sensor readings?)\b", run.content, re.I
+        )
+    )
+    return topic and (
+        pinned_workflow == "wf1"
+        or "diagnostic_intent" in reasons
+        or getattr(getattr(run.task_intent, "intent", None), "value", None) == "diagnostic"
+        or bool(
+            re.search(
+                r"\b(?:diagnos(?:e|is|tic)|explain|investigate|troubleshoot|why|cause)\b",
+                run.content,
+                re.I,
+            )
+        )
+    )
+
+
 class ProblemCategory(Enum):
     """Categories of manufacturing problems."""
 

@@ -27,6 +27,21 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+
+def validate_diagnostic_claims(body, root, grant, max_age):
+    """Independent enforced diagnostic rail: only exact package fields may render.
+
+    Not an entry in the durable analysis fact store or evidence-set membership.
+    No untrusted prose, model-supplied value or model-selected locator is accepted.
+    """
+    from ai.core.config import get_settings
+    from ai.core.integrations.foundry.evidence_claims import project
+
+    if get_settings().evidence_gate_mode != "enforce":
+        raise ValueError("Diagnostic citations are not enabled")
+    return project(body, root, grant, max_age)
+
+
 #: §7.6: the adopted tenant design envelope. Larger exact-audit calculations
 #: abstain until a scalable snapshot store is approved.
 EVIDENCE_SET_MEMBER_CAP = 25_000

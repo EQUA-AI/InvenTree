@@ -22,8 +22,8 @@ from typing import Any
 
 from ai.core.streaming import EventType
 
-#: Every CUSTOM channel the adapter emits. The wire-contract generator
-#: publishes this as the AimmsCustomChannel TS union (S43 drift check).
+#: Frozen S43 core vocabulary. Exhaustive consumers use PUBLISHED_CUSTOM_CHANNELS.
+#: Extensions must not renumber or extend this legacy sequence.
 CUSTOM_CHANNELS = (
     "aimms.error",
     "aimms.toolStatus",
@@ -35,7 +35,6 @@ CUSTOM_CHANNELS = (
     "aimms.proposalsRefresh",
     "aimms.custom",
     "aimms.evidenceAnalysis",
-    "aimms.sourceObservation",
     "aimms.analysisProgress",
     # M1 PR G (§9.11 / GR-16): the bounded, content-free Context used record.
     "aimms.contextUsed",
@@ -44,6 +43,11 @@ CUSTOM_CHANNELS = (
     "aimms.threadFocus",
     "aimms.presentation",
 )
+
+# Additive published extensions are also strongly typed on the existing client wire.
+SOURCE_OBSERVATION_CHANNEL = "aimms.sourceObservation"
+EXTENSION_CHANNELS = (SOURCE_OBSERVATION_CHANNEL,)
+PUBLISHED_CUSTOM_CHANNELS = (*CUSTOM_CHANNELS, *EXTENSION_CHANNELS)
 
 #: Classic base-envelope keys that are NOT part of a record's payload.
 _BASE_KEYS = {"type", "timestamp", "threadId", "runId", "agentName", "eventId"}
@@ -310,7 +314,7 @@ class SpecTranslator:
                 "source_observation",
             ) and isinstance(payload.get("source_observation"), dict):
                 return [
-                    self._custom("aimms.sourceObservation", payload["source_observation"], record)
+                    self._custom(SOURCE_OBSERVATION_CHANNEL, payload["source_observation"], record)
                 ]
             if kind == "evidence_analysis":
                 # S10/S11: the consolidated attachment rides ONE object shape
@@ -404,7 +408,7 @@ class SpecSSEStream:
             self._unsubscribe = None
         await self._queue.put(None)
 
-    async def frames(self) -> Any:
+    async def frames(self, *, project=None) -> Any:
         """Yield translated spec SSE frames (async iterator of str).
 
         The buffered RUN_FINISHED flushes AFTER the queue sentinel: the
@@ -424,6 +428,8 @@ class SpecSSEStream:
                     continue
                 if event is None:
                     break
+                if project is not None:
+                    event = await project(event)
                 for spec_event in self.translator.translate(event.to_dict()):
                     yield encode_sse(spec_event)
             for spec_event in self.translator.flush_finish():

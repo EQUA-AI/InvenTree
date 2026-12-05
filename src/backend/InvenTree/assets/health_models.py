@@ -47,6 +47,14 @@ class SourceType(models.TextChoices):
     MANUAL = 'manual', _('Manual')
 
 
+class DetectionAuthority(models.TextChoices):
+    """Writer of threshold episodes only; this never changes ingestion or source alarms."""
+
+    POLLER = 'aimms_poller', _('AIMMS poller')
+    SHADOW = 'foundry_shadow', _('AIMMS poller with read-only comparison')
+    AUTHORITATIVE = 'foundry_authoritative', _('Authorized Foundry receiver')
+
+
 class SignalQuality(models.TextChoices):
     """Normalized data-quality vocabulary shared by every connector."""
 
@@ -134,7 +142,14 @@ class HealthSource(models.Model):
             kwargs['freshness_threshold_seconds'] = COSMOS_FRESHNESS_DEFAULT_SECONDS
         super().__init__(*args, **kwargs)
 
-    def save(self, *args, **kwargs):
+    def save(
+        self,
+        *args,
+        force_insert=False,
+        force_update=False,
+        using=None,
+        update_fields=None,
+    ):
         """Give form/admin construction the same Cosmos default as ``__init__``.
 
         A Django ModelForm builds the instance without constructor kwargs and
@@ -144,6 +159,50 @@ class HealthSource(models.Model):
         differing from it is an explicit choice. Existing rows are never
         touched.
         """
+        if args:
+            force_insert, force_update, using, update_fields = self._parse_save_params(
+                *args,
+                method_name='save',
+                force_insert=force_insert,
+                force_update=force_update,
+                using=using,
+                update_fields=update_fields,
+            )
+        if self._state.adding:
+            if (
+                self.detection_authority != DetectionAuthority.POLLER
+                or self.detection_revision is not None
+            ):
+                raise ValueError(
+                    'New sources start with the AIMMS poller; switch explicitly.'
+                )
+            if (
+                self.pk is not None
+                and not force_insert
+                and not force_update
+                and update_fields is None
+            ):
+                # Do not let an explicitly keyed new instance overwrite an existing tenure.
+                force_insert = True
+        if not force_insert and (not self._state.adding or self.pk is not None):
+            # A stale admin form / connector instance must not undo a committed
+            # handoff as a side effect of saving unrelated source metadata.
+            protected = {'detection_authority', 'detection_revision'}
+            if update_fields is None:
+                excluded = self.get_deferred_fields() | protected
+                update_fields = {
+                    f.attname
+                    for f in self._meta.concrete_fields
+                    if not f.primary_key
+                    and not f.generated
+                    and f.attname not in excluded
+                }
+            else:
+                update_fields = frozenset(update_fields)
+                if protected.intersection(update_fields):
+                    raise ValueError(
+                        'Use the source-authority compare-and-switch service.'
+                    )
         if (
             self._state.adding
             and self.connector_type in PUMPHOUSE_CONNECTOR_TYPES
@@ -151,11 +210,14 @@ class HealthSource(models.Model):
             and self.freshness_threshold_seconds == FRESHNESS_DEFAULT_SECONDS
         ):
             self.freshness_threshold_seconds = COSMOS_FRESHNESS_DEFAULT_SECONDS
-            if kwargs.get('update_fields') is not None:
-                kwargs['update_fields'] = set(kwargs['update_fields']) | {
-                    'freshness_threshold_seconds'
-                }
-        super().save(*args, **kwargs)
+            if update_fields is not None:
+                update_fields = set(update_fields) | {'freshness_threshold_seconds'}
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
 
     name = models.CharField(max_length=200, unique=True, verbose_name=_('Name'))
 
@@ -194,6 +256,16 @@ class HealthSource(models.Model):
 
     active = models.BooleanField(default=True, db_index=True, verbose_name=_('Active'))
 
+    detection_authority = models.CharField(
+        max_length=24,
+        choices=DetectionAuthority.choices,
+        default=DetectionAuthority.POLLER,
+        db_default='aimms_poller',
+        editable=False,
+    )
+    # Opaque ownership term, not a credential. NULL is the never-switched baseline.
+    detection_revision = models.UUIDField(null=True, unique=True, editable=False)
+
     #: Authoritative deployment/site boundary. Free-text machine location is
     #: never promoted into a security boundary (see tasks.scope).
     site_key = models.CharField(
@@ -228,6 +300,16 @@ class HealthSource(models.Model):
         """Model metadata."""
 
         ordering = ['name']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(detection_authority__in=DetectionAuthority.values)
+                & (
+                    models.Q(detection_authority=DetectionAuthority.POLLER)
+                    | models.Q(detection_revision__isnull=False)
+                ),
+                name='assets_known_detection_owner',
+            )
+        ]
         verbose_name = _('Health Source')
         verbose_name_plural = _('Health Sources')
 

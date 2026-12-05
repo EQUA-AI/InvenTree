@@ -34,6 +34,11 @@ from assets.health_models import (
     SignalQuality,
 )
 from machine_health.services.alarm_notifications import notify_alarm
+from machine_health.services.detection_authority import (
+    lock_native_sources,
+    observe_effect,
+    owns_threshold_write,
+)
 
 THRESHOLD_DETECTOR = 'threshold'
 THRESHOLD_DETECTOR_VERSION = '1'
@@ -118,6 +123,8 @@ def record_anomaly(
     alarm_code: str = '',
     evidence_summary: str = '',
     metrics: dict | None = None,
+    notify_after_commit: bool = False,
+    threshold_issuer: str | None = None,
 ) -> tuple[MachineAnomaly, bool]:
     """Open or refresh the active anomaly for ``(machine, fingerprint)``.
 
@@ -127,6 +134,12 @@ def record_anomaly(
     """
     if severity not in AnomalySeverity.values:
         raise AnomalyError(f'Unknown anomaly severity {severity!r}.')
+    if (
+        detector == THRESHOLD_DETECTOR
+        and source is not None
+        and not owns_threshold_write(machine, source, threshold_issuer)
+    ):
+        raise AnomalyError('Threshold writer no longer owns this source.')
 
     observed_at = observed_at or timezone.now()
 
@@ -143,6 +156,12 @@ def record_anomaly(
     )
 
     if existing is not None:
+        if THRESHOLD_DETECTOR in (detector, existing.detector) and (
+            source is None
+            or existing.detector != detector
+            or existing.source_id != source.pk
+        ):
+            raise AnomalyError('Standing threshold slot belongs to another subject.')
         updates = {'last_observed_at': observed_at}
         if _severity_rank(severity) > _severity_rank(existing.severity):
             updates['severity'] = severity
@@ -162,9 +181,10 @@ def record_anomaly(
         existing.save(update_fields=[*updates, 'updated_at'])
         if bindings:
             existing.bindings.add(*bindings)
-        # Reconcile standing conditions too: deployment or unavailable delivery
-        # must not leave an existing warning absent from the notification bell.
-        notify_alarm(existing)
+        # Ordinary native evaluation reconciles standing alarms as before. The signed
+        # transition path only announces an opening or an actual severity escalation.
+        if not notify_after_commit or 'severity' in updates:
+            _reconcile_notification(existing, after_commit=notify_after_commit)
         return existing, False
 
     try:
@@ -194,8 +214,54 @@ def record_anomaly(
     if bindings:
         anomaly.bindings.add(*bindings)
 
-    notify_alarm(anomaly)
+    _reconcile_notification(anomaly, after_commit=notify_after_commit)
     return anomaly, True
+
+
+def _reconcile_notification(anomaly, *, after_commit):
+    if not after_commit:
+        notify_alarm(anomaly)
+        return
+
+    # A receipt may still fail to commit. Do not send mail or call plugins
+    # until it and the anomaly are durable. Re-read live status, preferences
+    # and native delivery markers; serialize callbacks sharing a signal.
+    from assets.models import AssetMachine, Client
+
+    pk, machine_id, client_id, severity = (
+        anomaly.pk,
+        anomaly.machine_id,
+        anomaly.machine.client_id,
+        anomaly.severity,
+    )
+
+    def deliver():
+        with transaction.atomic():
+            if (
+                not Client.objects
+                .select_for_update()
+                .filter(pk=client_id, active=True)
+                .exists()
+            ):
+                return
+            machine = (
+                AssetMachine.objects
+                .select_for_update()
+                .filter(pk=machine_id, client_id=client_id, active=True)
+                .first()
+            )
+            if machine is None:
+                return
+            row = (
+                MachineAnomaly.objects
+                .select_for_update()
+                .filter(pk=pk, machine=machine, severity=severity)
+                .first()
+            )
+            if row is not None:
+                notify_alarm(row)
+
+    transaction.on_commit(deliver, robust=True)
 
 
 def _severity_rank(severity: str) -> int:
@@ -207,6 +273,7 @@ def _severity_rank(severity: str) -> int:
     return order.get(severity, 0)
 
 
+@transaction.atomic
 def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
     """Raise or clear threshold anomalies for one machine's current signals.
 
@@ -234,6 +301,12 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
     """
     now = now or timezone.now()
     raised: list[MachineAnomaly] = []
+    standing = MachineAnomaly.objects.filter(
+        machine=machine, detector=THRESHOLD_DETECTOR, status__in=STANDING_STATUSES
+    )
+    writable = lock_native_sources(machine, standing)
+    if not writable:
+        return raised
 
     states = list(
         MachineSignalState.objects.select_related('binding', 'binding__source').filter(
@@ -262,11 +335,35 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
     # condition was last seen. The same rows are re-read by the resolver below;
     # one extra query per machine buys the only evidence that distinguishes a
     # recovery from a dip.
-    last_seen = dict(
-        MachineAnomaly.objects.filter(
-            machine=machine, detector=THRESHOLD_DETECTOR, status__in=STANDING_STATUSES
-        ).values_list('fingerprint', 'last_observed_at')
+    previous = {}
+    protected = set()
+    for fp, source_id, severity, last, metrics in (
+        standing
+        .select_for_update()
+        .order_by('pk')
+        .values_list(
+            'fingerprint', 'source_id', 'severity', 'last_observed_at', 'metrics'
+        )
+    ):
+        # Never adopt an orphan, an ambiguous native slot, or a receiver-owned
+        # occurrence after an out-of-band configuration edit.
+        if (
+            fp in previous
+            or source_id not in writable
+            or (isinstance(metrics, dict) and 'foundry_detection' in metrics)
+        ):
+            protected.add(fp)
+        previous[fp] = (source_id, severity, last)
+    # A binding may have been reassigned since an occurrence opened. Its
+    # new source is neither authority to adopt the old row nor evidence that
+    # the old condition ended (even if its state has disappeared entirely).
+    linked = standing.filter(bindings__isnull=False).values_list(
+        'fingerprint', 'source_id', 'bindings__source_id', 'bindings__machine_id'
     )
+    for fp, original, current, current_machine in linked:
+        if original != current or machine.pk != current_machine:
+            protected.add(fp)
+    holding.update(protected)
 
     for state in states:
         binding = state.binding
@@ -307,7 +404,10 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
             # two alike is what let "Signal returned inside its configured
             # limits" be written about a rule that had been deleted.
             if classification == HealthState.NORMAL:
-                breached_at = last_seen.get(fingerprint)
+                prior = previous.get(fingerprint)
+                breached_at = (
+                    prior[2] if prior and prior[0] == binding.source_id else None
+                )
                 if (
                     breached_at is not None
                     and state.observed_at - breached_at < RESOLVE_AFTER
@@ -318,7 +418,7 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
                     # reason.
                     holding.add(fingerprint)
                 else:
-                    cleared.add(fingerprint)
+                    cleared.add((binding.source_id, fingerprint))
             continue
 
         holding.add(fingerprint)
@@ -333,6 +433,14 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
     )
 
     for state, binding, value, fingerprint, classification in breaching:
+        # Ownership gates the write, not machine-wide freshness or the vote.
+        prior = previous.get(fingerprint)
+        if (
+            binding.source_id not in writable
+            or fingerprint in protected
+            or (prior is not None and prior[0] != binding.source_id)
+        ):
+            continue
         severity = _STATE_SEVERITY[classification]
         unconfirmed = (
             classification == HealthState.CRITICAL
@@ -368,7 +476,7 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
                 f' until a second detector agrees.'
             )
 
-        anomaly, _created = record_anomaly(
+        anomaly, created = record_anomaly(
             machine=machine,
             fingerprint=fingerprint,
             title=f'{binding.display_name} outside configured limits',
@@ -395,8 +503,18 @@ def evaluate_thresholds(machine, *, now=None) -> list[MachineAnomaly]:
             },
         )
         raised.append(anomaly)
+        observe_effect(
+            'native',
+            'created'
+            if created
+            else 'severity_changed'
+            if prior and prior[1] != anomaly.severity
+            else 'refreshed',
+        )
 
-    _auto_resolve_threshold_anomalies(machine, holding, cleared, now=now)
+    _auto_resolve_threshold_anomalies(
+        machine, holding, cleared, writable=writable, now=now
+    )
 
     return raised
 
@@ -410,7 +528,7 @@ def _span(seconds: float) -> str:
     return f'{int(seconds)} seconds'
 
 
-def _auto_resolve_threshold_anomalies(machine, holding, cleared, *, now):
+def _auto_resolve_threshold_anomalies(machine, holding, cleared, *, writable, now):
     """Close threshold anomalies that are no longer held open, saying why.
 
     ``holding`` is every condition that must stay open: still breaching, or
@@ -437,20 +555,42 @@ def _auto_resolve_threshold_anomalies(machine, holding, cleared, *, now):
     condition was observed to end.
     """
     stale = MachineAnomaly.objects.filter(
-        machine=machine, detector=THRESHOLD_DETECTOR, status__in=STANDING_STATUSES
+        machine=machine,
+        source_id__in=writable,
+        detector=THRESHOLD_DETECTOR,
+        status__in=STANDING_STATUSES,
     ).exclude(fingerprint__in=holding)
 
     for anomaly in stale:
-        anomaly.status = AnomalyStatus.RESOLVED
-        anomaly.resolved_at = now
-        anomaly.resolution_note = (
-            RESOLUTION_IN_LIMITS
-            if anomaly.fingerprint in cleared
-            else RESOLUTION_UNASSESSABLE
+        resolve_threshold_episode(
+            anomaly,
+            in_limits=(anomaly.source_id, anomaly.fingerprint) in cleared,
+            now=now,
         )
-        anomaly.save(
-            update_fields=['status', 'resolved_at', 'resolution_note', 'updated_at']
-        )
+        observe_effect('native', 'status_changed')
+
+
+def resolve_threshold_episode(anomaly, *, in_limits: bool, now):
+    """Close only this standing threshold row, with the native note and no work effects.
+
+    The machine evaluator owns selection for its full pass. A single-event
+    caller must lock and authorize the *specific occurrence* before calling.
+    Last observation, acknowledgement, suppression metrics and work links stay intact.
+    """
+    if (
+        anomaly.detector != THRESHOLD_DETECTOR
+        or anomaly.status not in STANDING_STATUSES
+        or type(in_limits) is not bool
+    ):
+        raise AnomalyError('Not a standing threshold occurrence.')
+    anomaly.status = AnomalyStatus.RESOLVED
+    anomaly.resolved_at = now
+    anomaly.resolution_note = (
+        RESOLUTION_IN_LIMITS if in_limits else RESOLUTION_UNASSESSABLE
+    )
+    anomaly.save(
+        update_fields=['status', 'resolved_at', 'resolution_note', 'updated_at']
+    )
 
 
 @transaction.atomic

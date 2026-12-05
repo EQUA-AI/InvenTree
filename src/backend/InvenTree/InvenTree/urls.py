@@ -73,6 +73,7 @@ apipatterns = [
     path('tasks/', include(tasks.api.tasks_api_urls)),
     path('assets/', include(assets.api.assets_api_urls)),
     path('integration/palantir/', include('integration_state.palantir_api')),
+    path('integrations/foundry/', include('foundry_notifications.anomaly_api')),
     path(
         'integrations/foundry/',
         include(foundry_notifications.api.foundry_notification_urls),

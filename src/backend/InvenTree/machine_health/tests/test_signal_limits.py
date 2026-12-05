@@ -501,6 +501,37 @@ class ExclusionDisarmsTests(ApplyLimitsEnv, TestCase):
             ]
         )
 
+    def test_rule_source_time_changes_only_when_reviewed_values_commit(self):
+        """A snapshot reader must see the source edit, not the export/preview time."""
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        key = '/dex/PUMP1_PUMP_MOTOR_WINDING_TEMPERATURED1'
+        binding = self.bindings[key]
+        baseline = binding.updated_at
+
+        def stamp():
+            binding.refresh_from_db()
+            return binding.updated_at
+
+        document = self.document()
+        armed = baseline + timedelta(seconds=1)
+        with patch.object(timezone, 'now', return_value=armed):
+            self.run_command(document)
+        self.assertEqual(stamp(), armed)
+        later = armed + timedelta(seconds=1)
+        with patch.object(timezone, 'now', return_value=later):
+            self.run_command(document)
+            self.assertEqual(stamp(), armed)
+            self.run_command(self.excluding(key), dry_run=True)
+            self.assertEqual(stamp(), armed)
+            self.run_command(self.excluding(key))
+        self.assertEqual(stamp(), later)
+        self.assertIsNone(binding.warn_max)
+        with patch.object(timezone, 'now', return_value=later + timedelta(seconds=1)):
+            self.run_command(self.excluding(key))
+        self.assertEqual(stamp(), later)
+
     def test_excluding_an_armed_channel_clears_its_bounds(self):
         """The case that was silently broken."""
         key = '/dex/PUMP1_PUMP_MOTOR_WINDING_TEMPERATURED1'

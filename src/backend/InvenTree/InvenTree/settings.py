@@ -384,7 +384,9 @@ INSTALLED_APPS = [
 MIDDLEWARE = CONFIG.get(
     'middleware',
     [
+        'foundry_notifications.anomaly_route.DisabledAnomalyUpsertMiddleware',
         'django.middleware.security.SecurityMiddleware',
+        'tasks.diagnostic_policy.DisabledDiagnosticRoutesMiddleware',
         'x_forwarded_for.middleware.XForwardedForMiddleware',
         'django.contrib.sessions.middleware.SessionMiddleware',
         'allauth.usersessions.middleware.UserSessionsMiddleware',  # DB user sessions
@@ -1298,6 +1300,8 @@ OAUTH2_CHECK_EXCLUDED = [  # This setting mutes schema checks for these rule/met
     # Same scheme, development only: a Foundry producer signs the raw body with
     # its own HMAC secret (foundry_notifications.authentication).
     '/api/integrations/foundry/notifications/:post',
+    # Dedicated signed producer route, not a user token or work-order capability.
+    '/api/integrations/foundry/anomalies/upsert/:post',
     '/api/part/verification/decisions/{did}/:get',
     '/api/part/verification/decisions/{did}/uses/:get',
     '/api/part/verification/sessions/:get',

@@ -131,3 +131,65 @@ class FoundryShadowNotification(models.Model):
     def __str__(self):
         """Plain, non-alarm wording for the feed's target reference."""
         return f'SHADOW candidate {self.event_id[:12]}'
+
+
+class FoundryAnomalyProducer(models.Model):
+    """Separate, initially empty anomaly-upsert enrollment; references, never key material."""
+
+    key = models.SlugField(max_length=64, unique=True)
+    allow_anomaly_upsert = models.BooleanField(default=False)
+    client = models.ForeignKey(
+        'assets.Client', on_delete=models.PROTECT, related_name='+'
+    )
+    allowed_machines = models.ManyToManyField(
+        'assets.AssetMachine', blank=True, related_name='+'
+    )
+    key_refs = models.JSONField(default=list, blank=True)
+    rate_limit_per_minute = models.PositiveIntegerField(default=60)
+
+
+class FoundryAnomalyDeliveryReceipt(models.Model):
+    """Append-only receiver facts. Historical IDs do not pin operational objects in place."""
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    producer = models.ForeignKey(
+        FoundryAnomalyProducer, on_delete=models.PROTECT, related_name='+'
+    )
+    idempotency_key = models.CharField(max_length=64)
+    payload_sha256 = models.CharField(max_length=64)
+    detection_event_id = models.CharField(max_length=64)
+    episode_id = models.CharField(max_length=64)
+    correlation_id = models.CharField(max_length=64)
+    event_kind = models.CharField(max_length=24)
+    effect = models.CharField(max_length=12)
+    anomaly_id = models.PositiveBigIntegerField()
+    client_id = models.PositiveBigIntegerField()
+    machine_id = models.PositiveBigIntegerField()
+    binding_pk = models.PositiveBigIntegerField()
+    source_id = models.PositiveBigIntegerField()
+    fingerprint = models.CharField(max_length=64)
+    # UTC integer microseconds: never order plant events on local wall time or arrival.
+    episode_started_us = models.BigIntegerField()
+    last_breach_us = models.BigIntegerField()
+    watermark_us = models.BigIntegerField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        """One immutable delivery and at most one opening per producer occurrence."""
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=['producer', 'idempotency_key'], name='fau_producer_key_uq'
+            ),
+            models.UniqueConstraint(
+                fields=['producer', 'episode_id'],
+                condition=models.Q(effect='opened'),
+                name='fau_open_episode_uq',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['machine_id', 'fingerprint', '-watermark_us'],
+                name='fau_subject_watermark',
+            )
+        ]

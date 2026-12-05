@@ -272,6 +272,8 @@ function unavailableMessage(trend: SignalTrend): string {
  */
 export function SignalTrendChart({
   machineId,
+  liveFallback = false,
+  fallbackReader,
   signals,
   bindingId,
   onBindingChange,
@@ -280,11 +282,13 @@ export function SignalTrendChart({
   inspectId: suppliedInspectId
 }: Readonly<{
   machineId: number;
+  liveFallback?: boolean;
+  fallbackReader?: number;
   inspectId?: string;
   signals: MachineSignal[];
   bindingId: string | null;
   onBindingChange: (value: string | null) => void;
-  onInspect: (trigger: HTMLElement) => void;
+  onInspect?: (trigger: HTMLElement) => void;
   evidence?: (
     prepared: PreparedTrend,
     available: boolean,
@@ -328,15 +332,29 @@ export function SignalTrendChart({
   // ~120 samples, which is more than the chart can distinguish anyway.
   // What history the source actually holds. Recorded server-side, because the
   // edges can only be found by probing partitions - far too slow for a page.
+  const historyRequest =
+    fallbackReader === undefined
+      ? {}
+      : {
+          headers: { 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' }
+        };
   const rangeQuery = useQuery<DataRange>({
-    queryKey: ['machine-health-data-range', machineId],
+    queryKey: [
+      'machine-health-data-range',
+      machineId,
+      ...(fallbackReader === undefined ? [] : ['recheck', fallbackReader])
+    ],
+    ...(fallbackReader === undefined
+      ? {}
+      : { gcTime: 0, placeholderData: undefined, initialData: undefined }),
     staleTime: params.get('history_clock') === 'recorded' ? 0 : 60 * 60 * 1000,
     refetchInterval: (query) =>
       recordedTelemetryAsLive(query.state.data) ? 60_000 : false,
     refetchIntervalInBackground: false,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const response = await api.get(
-        apiUrl(ApiEndpoints.machine_health_data_range, machineId)
+        apiUrl(ApiEndpoints.machine_health_data_range, machineId),
+        fallbackReader === undefined ? undefined : { ...historyRequest, signal }
       );
       return response.data;
     }
@@ -445,10 +463,17 @@ export function SignalTrendChart({
       rangeSeconds,
       requestedRange?.from ?? null,
       requestedRange?.to ?? null,
-      sampleBudget
+      sampleBudget,
+      ...(fallbackReader === undefined ? [] : ['recheck', fallbackReader])
     ],
-    // A custom window is only requested once it is complete and legal; an
-    // incomplete one is a half-filled form, not a failed read.
+    ...(fallbackReader === undefined
+      ? {}
+      : { gcTime: 0, placeholderData: undefined, initialData: undefined }),
+    // Only the moving REST window needs polling during a live-display outage.
+    ...(liveFallback && !investigating && !isCustom
+      ? { refetchInterval: 15_000, refetchIntervalInBackground: false }
+      : {}),
+    // A custom window is only requested once complete; a half-filled form is not a failed read.
     enabled:
       selectedIsMapped &&
       !blockedLink &&
@@ -479,6 +504,7 @@ export function SignalTrendChart({
         const response = await api.get<SeriesResponse>(
           apiUrl(ApiEndpoints.machine_health_series, machineId),
           {
+            ...historyRequest,
             params: {
               bindings: bindingId,
               from: window.from,
@@ -497,6 +523,7 @@ export function SignalTrendChart({
       const response = await api.get(
         apiUrl(ApiEndpoints.machine_health_trend, machineId),
         {
+          ...historyRequest,
           params: {
             binding: bindingId,
             from: window.from,
@@ -515,7 +542,13 @@ export function SignalTrendChart({
   });
 
   const trend =
-    selectedIsMapped && !blockedLink && !trendQuery.isError
+    selectedIsMapped &&
+    !blockedLink &&
+    !trendQuery.isError &&
+    (fallbackReader === undefined ||
+      (trendQuery.isSuccess &&
+        trendQuery.fetchStatus === 'idle' &&
+        !trendQuery.isPlaceholderData))
       ? trendQuery.data
       : undefined;
 
@@ -647,13 +680,15 @@ export function SignalTrendChart({
               onClick={() => setExpanded(true)}
             >{t`Expand chart`}</Button>
           )}
-          <Button
-            className={monitoring.link}
-            variant='subtle'
-            id={inspectId}
-            data-health-inspect='true'
-            onClick={(event) => onInspect(event.currentTarget)}
-          >{t`Inspect selected signal`}</Button>
+          {onInspect && (
+            <Button
+              className={monitoring.link}
+              variant='subtle'
+              id={inspectId}
+              data-health-inspect='true'
+              onClick={(event) => onInspect(event.currentTarget)}
+            >{t`Inspect selected signal`}</Button>
+          )}
           <Select
             classNames={{ input: monitoring.input }}
             label={t`Parameter`}

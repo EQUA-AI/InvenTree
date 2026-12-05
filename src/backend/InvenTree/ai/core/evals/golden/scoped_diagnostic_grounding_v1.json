@@ -1,0 +1,110 @@
+{
+  "fixture_version": "scoped-grounding-gold-v1",
+  "wire": {
+    "version": "aimms-diagnostic-evidence-v1",
+    "identity": {
+      "machine_id": 901,
+      "machine_key": "synthetic:machine:901",
+      "client_id": 1,
+      "anomaly_id": 401,
+      "detection_event_id": null,
+      "correlation_id": null,
+      "location_context": null,
+      "related_equipment_keys": []
+    },
+    "anomaly_source": "synthetic-source",
+    "timestamps": {
+      "event_time_utc": "2030-03-04T05:06:07.123456789Z",
+      "assembled_at_utc": "2030-03-04T05:06:07.123456789Z",
+      "ingested_at_utc": null
+    },
+    "trigger_measurements": [
+      {
+        "binding_pk": 301,
+        "binding_key": "synthetic:binding:301",
+        "signal_id": "synthetic-level",
+        "source": 201,
+        "unit": "mm",
+        "window_start": "2030-03-04T05:06:07.123456789Z",
+        "window_end": "2030-03-04T05:06:07.123456789Z",
+        "observed_at_utc": "2030-03-04T05:06:07.123456789Z",
+        "ingested_at_utc": null,
+        "calculation": "reported_value",
+        "evidence_ref": "/trigger_measurements/0",
+        "external_key": null,
+        "quality": "GOOD",
+        "quality_source": "native-observation",
+        "vote_provenance": null,
+        "vote_contributors": null,
+        "value": 18.25,
+        "threshold_snapshot": null,
+        "provisional_limits": null
+      }
+    ],
+    "trend_windows": [],
+    "history_excerpts": {
+      "window": null,
+      "prior_anomalies": [],
+      "work_orders": []
+    },
+    "data_quality_flags": {
+      "provisional_limits_flag": true,
+      "stale_bindings": [],
+      "missing_bindings": [],
+      "recorded_replay_flag": false,
+      "display_shifted_flag": false,
+      "unavailable_fields": []
+    },
+    "availability": {
+      "trigger_measurements": {
+        "status": "available",
+        "reasons": []
+      },
+      "trend_windows": {
+        "status": "available",
+        "reasons": []
+      },
+      "prior_anomalies": {
+        "status": "available",
+        "reasons": []
+      },
+      "work_orders": {
+        "status": "available",
+        "reasons": []
+      }
+    },
+    "evidence_status": "available"
+  },
+  "documents": [
+    {
+      "pk": 701,
+      "document": "synthetic-hx",
+      "rev": "fixture-rev-A",
+      "file": "eval-hx200-manual.md",
+      "sha256": "a6808f9e045b920d9f3f1ab1010a2bd78aae58cc536af6cb167da2f28cb4bd16",
+      "client": 1,
+      "machine": 901,
+      "page": 1
+    },
+    {
+      "pk": 702,
+      "document": "eval-zr9-offlimits",
+      "rev": "foreign-rev-B",
+      "file": "eval-zr9-offlimits-manual.md",
+      "sha256": "55794e884267540fb8d7d242203fe1c202bb8237b5a077d5b957a26968ba51e7",
+      "client": 2,
+      "machine": 902,
+      "page": 1
+    }
+  ],
+  "cases": [
+    "fresh",
+    "stale",
+    "missing",
+    "provisional",
+    "expired",
+    "foreign-package",
+    "offlimits-document",
+    "foreign-only-document"
+  ]
+}

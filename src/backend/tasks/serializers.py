@@ -591,6 +591,7 @@ class WorkOrderOverviewSerializer(WorkExecutionFieldsMixin, WorkOrderBoardSerial
     structured_closeout = serializers.SerializerMethodField()
     canonical_commands_enabled = serializers.SerializerMethodField()
     closeout_wizard_enabled = serializers.SerializerMethodField()
+    verified_findings_enabled = serializers.SerializerMethodField()
     source_alert = serializers.SerializerMethodField()
 
     class Meta(WorkOrderBoardSerializer.Meta):
@@ -608,6 +609,7 @@ class WorkOrderOverviewSerializer(WorkExecutionFieldsMixin, WorkOrderBoardSerial
             'structured_closeout',
             'canonical_commands_enabled',
             'closeout_wizard_enabled',
+            'verified_findings_enabled',
             'source_alert',
             *WORK_EXECUTION_FIELDS,
         )
@@ -887,6 +889,12 @@ class WorkOrderOverviewSerializer(WorkExecutionFieldsMixin, WorkOrderBoardSerial
     def get_canonical_commands_enabled(obj) -> bool:
         """Report whether the feature-gated command surface is enabled."""
         return bool(getattr(settings, 'AIMMS_WORK_ORDERS_ENABLED', False))
+
+    def get_verified_findings_enabled(self, obj) -> bool:
+        """Only advertise the optional surface on native, machine-visible closeout."""
+        from tasks.diagnostic_policy import findings_enabled
+
+        return findings_enabled() and self._machine_authorized(obj)
 
     @staticmethod
     def get_closeout_wizard_enabled(obj) -> bool:

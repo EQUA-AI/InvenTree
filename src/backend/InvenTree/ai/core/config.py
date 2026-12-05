@@ -37,6 +37,21 @@ class Settings(BaseSettings):
     )
 
     # -------------------------------------------------------------------------
+    # Diagnostic reads: no credentials or deployment endpoints in source. A
+    # payload store is not supported; enabling that separate policy fails closed.
+    foundry_diagnostic_evidence_enabled: bool = Field(
+        default=False, validation_alias=AliasChoices("AIMMS_FOUNDRY_DIAGNOSTIC_EVIDENCE_ENABLED")
+    )
+    foundry_diagnostic_payload_retention_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("AIMMS_FOUNDRY_DIAGNOSTIC_PAYLOAD_RETENTION_ENABLED"),
+    )
+    foundry_diagnostic_evidence_url: str = ""
+    foundry_diagnostic_broker_socket: str = ""
+    foundry_diagnostic_inventory_environment: str = ""
+    foundry_diagnostic_binding_namespace: str = ""
+    foundry_diagnostic_evidence_max_age_s: int = Field(default=60, ge=1, le=120)
+
     # Application Settings
     # -------------------------------------------------------------------------
     env: Literal["development", "staging", "production"] = "development"

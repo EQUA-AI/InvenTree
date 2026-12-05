@@ -124,6 +124,8 @@ export enum ApiEndpoints {
   work_order_closeout_reading_disposition = 'tasks/work-orders/:id/closeout/readings/:readingId/disposition/',
   work_order_closeout_effects = 'tasks/work-orders/:id/closeout/effects/',
   work_order_closeout_verify = 'tasks/work-orders/:id/closeout/verify/',
+  work_order_verified_findings = 'tasks/work-orders/:id/closeout/verified-findings/',
+  diagnostic_turn_audit = 'tasks/diagnostic-audits/:id/',
   work_order_closeout_amendments = 'tasks/work-orders/:id/closeout/amendments/',
 
   // Scoped AI chat governance endpoints (Feature #14)
@@ -196,6 +198,7 @@ export enum ApiEndpoints {
   asset_machine_fault_occurrence = 'assets/machines/:id/fault-history/occurrences/:occurrence/',
   asset_machine_part_list = 'assets/parts/',
   asset_machine_part_detail = 'assets/parts/:id/',
+  machine_health_stream = 'machine-health/machines/:id/health/stream/',
   machine_health_summary = 'machine-health/machines/:id/health/',
   machine_health_recorded_replay = 'machine-health/machines/:id/health/recorded-replay/',
   machine_health_signals = 'machine-health/machines/:id/health/signals/',

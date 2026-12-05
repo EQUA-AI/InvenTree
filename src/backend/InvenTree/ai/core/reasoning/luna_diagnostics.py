@@ -39,6 +39,44 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 logger = logging.getLogger(__name__)
 
+
+async def scoped_anomaly_turn(service, run):
+    """Deterministic Luna evidence rail; raw telemetry never enters a model/envelope."""
+    from urllib.parse import quote
+
+    from ai.core.integrations.foundry.evidence_view import MARKER, RAIL, WITHHELD, prepare
+    from ai.core.turn.responses import _canonical_response_for_legacy
+
+    ref = await prepare(run)
+    message = WITHHELD
+    if ref:
+        url = f"/api/ai/threads/{quote(str(run.thread.pk), safe='')}/turns/{quote(str(run.turn.pk), safe='')}/diagnostic-evidence"
+        message = f"{MARKER} [Open a freshly authorized diagnostic view]({url})."
+    response = _canonical_response_for_legacy(message, speakable=False)
+    await service._emit_canonical_events(
+        emitter=run.emitter,
+        thread_id=run.thread.pk,
+        run_id=f"diag-read:{run.turn.pk}",
+        workflow_id=RAIL,
+        workflow_name="WF1_DIAGNOSTIC_EVIDENCE",
+        message=message,
+        response_state="complete",
+    )
+    return {
+        "thread_id": run.thread.pk,
+        "turn_id": run.turn.pk,
+        "workflow_used": RAIL,
+        "agent": "luna_diagnostics",
+        "message": message,
+        "response_state": "complete",
+        "spoken_summary": "",
+        "canonical_response": response.model_dump(mode="json"),
+        "reasoning_provenance": None,
+        "route": run.route.to_dict() if run.route else None,
+        **({"_diagnostic_read_ref": ref} if ref else {}),
+    }
+
+
 _native_tool_reads: ContextVar[list[dict[str, Any]] | None] = ContextVar(
     "luna_native_tool_reads", default=None
 )

@@ -15,3 +15,11 @@ def sweep_closeout_effects():
     from tasks.services.closeout_effects import sweep_closeout_effects as sweep
 
     return sweep()
+
+
+@scheduled_task(ScheduledTask.MINUTES, 5)
+def expire_diagnostic_audit():
+    """Bounded ledger-only sweep. No detection, notification, Work or provider callback."""
+    from tasks.services.diagnostic_audit import purge
+
+    return purge()

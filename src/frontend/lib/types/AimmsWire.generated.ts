@@ -53,7 +53,7 @@ export enum AGUIEventType {
 
 // --- S49 /agui CUSTOM channels (ai.core.agui.translate) ---
 
-export type AimmsCustomChannel =
+export type AimmsCoreCustomChannel =
   | 'aimms.error'
   | 'aimms.toolStatus'
   | 'aimms.question'
@@ -64,11 +64,13 @@ export type AimmsCustomChannel =
   | 'aimms.proposalsRefresh'
   | 'aimms.custom'
   | 'aimms.evidenceAnalysis'
-  | 'aimms.sourceObservation'
   | 'aimms.analysisProgress'
   | 'aimms.contextUsed'
   | 'aimms.threadFocus'
   | 'aimms.presentation';
+export type AimmsExtensionChannel =
+  | 'aimms.sourceObservation';
+export type AimmsCustomChannel = AimmsCoreCustomChannel | AimmsExtensionChannel;
 
 // --- Proposal rail (aichat.models) ---
 

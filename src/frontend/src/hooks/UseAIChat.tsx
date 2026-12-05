@@ -11,6 +11,11 @@ import { normalizePresentation } from '../components/aichat/genui/presentation';
 import { api, queryClient } from '../App';
 import { createFocusRefreshGate } from '../components/aichat/conversationFocus';
 import {
+  diagnosticBoundaryEvent,
+  freshDiagnosticDelta,
+  type Opening
+} from '../components/aichat/diagnosticRef';
+import {
   parseScopeAcknowledgement,
   parseThreadScopePayload
 } from '../components/aichat/scopeAcknowledgement';
@@ -425,6 +430,8 @@ export interface ChatMessage {
   mediaEvidence?: MediaEvidenceItem[];
   /** S46: live tool activity for this turn (never persisted; content-free). */
   toolActivity?: ToolActivityEntry[];
+  /** One-shot permission to open the current view; never a report or persisted. */
+  diagnosticOpening?: Opening;
   /**
    * S11: the consolidated v2 evidence attachment (claims, ordinal citation
    * manifest, coverage, turn-time scope stamp). Per-message immutable facts
@@ -1207,6 +1214,9 @@ export function useAIChat(config: AIChatConfig = {}) {
   cacheKeyRef.current = cacheKey;
 
   const applyScopeState = useCallback((scope: ActiveThreadScope | null) => {
+    if (activeScopeVersionRef.current !== (scope?.version ?? null)) {
+      window.dispatchEvent(new Event(diagnosticBoundaryEvent));
+    }
     activeScopeVersionRef.current = scope ? scope.version : null;
     scopeHydrationRef.current.fence();
     setActiveScope(scope);
@@ -1787,6 +1797,7 @@ export function useAIChat(config: AIChatConfig = {}) {
         const persistable = currentMessages.map(
           ({
             toolActivity: _toolActivity,
+            diagnosticOpening: _diagnosticOpening,
             progressStage: _progressStage,
             ...rest
           }) => rest
@@ -2365,6 +2376,7 @@ export function useAIChat(config: AIChatConfig = {}) {
                 ...msg,
                 content: '',
                 isStreaming: true,
+                diagnosticOpening: undefined,
                 presentation: undefined,
                 presentationData: undefined
               }
@@ -2379,14 +2391,39 @@ export function useAIChat(config: AIChatConfig = {}) {
    * Append content to a streaming message
    */
   const appendToMessage = useCallback(
-    (messageId: string, chunk: string) => {
+    (messageId: string, chunk: string, wireId?: string) => {
+      const thread = activeThreadIdRef.current;
+      const reference = freshDiagnosticDelta(chunk, wireId, thread);
+      const version = selectionVersionRef.current;
+      const scopeVersion = activeScopeVersionRef.current;
+      const focusVersion = useThreadFocusState.getState().version;
+      let available = true;
+      const opening = reference
+        ? {
+            take: () => {
+              if (!available) return false;
+              available = false;
+              return (
+                sessionIsCurrent() &&
+                activeThreadIdRef.current === thread &&
+                selectionVersionRef.current === version &&
+                activeScopeVersionRef.current === scopeVersion &&
+                useThreadFocusState.getState().version === focusVersion
+              );
+            }
+          }
+        : undefined;
       setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === messageId ? { ...msg, content: msg.content + chunk } : msg
+        prev.map((msg: ChatMessage) =>
+          msg.id !== messageId
+            ? msg
+            : reference && !msg.content
+              ? { ...msg, content: reference, diagnosticOpening: opening }
+              : { ...msg, content: msg.content + chunk }
         )
       );
     },
-    [setMessages]
+    [sessionIsCurrent, setMessages]
   );
 
   /** Attach diagnosis-rail provenance (citations + declared confidence). */
@@ -2861,8 +2898,8 @@ export function useAIChat(config: AIChatConfig = {}) {
                       onTextStart: (messageId) => {
                         messageIdMap.set(messageId, assistantMessage.id);
                       },
-                      onTextDelta: (_messageId, delta) => {
-                        appendToMessage(assistantMessage.id, delta);
+                      onTextDelta: (wireId: string, delta: string) => {
+                        appendToMessage(assistantMessage.id, delta, wireId);
                       },
                       onMessagesSnapshot: (content) => {
                         updateMessage(assistantMessage.id, content);
@@ -3233,7 +3270,11 @@ export function useAIChat(config: AIChatConfig = {}) {
                               messageIdMap.get(contentEvent.messageId) ||
                               assistantMessage.id;
                             if (contentEvent.delta) {
-                              appendToMessage(localMsgId, contentEvent.delta);
+                              appendToMessage(
+                                localMsgId,
+                                contentEvent.delta,
+                                contentEvent.messageId
+                              );
                             }
                             break;
                           }

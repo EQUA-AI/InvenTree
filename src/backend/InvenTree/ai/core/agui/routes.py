@@ -156,9 +156,9 @@ async def run_agui(request: Request) -> StreamingResponse:
         stream = SpecSSEStream(emitter, thread_id=thread_id, translator=translator)
         await stream.start()
 
-        async def process_in_background() -> None:
+        async def process_in_background():
             try:
-                await get_turn_service().process(
+                return await get_turn_service().process(
                     actor=principal,
                     thread_id=thread_id,
                     content=content,
@@ -279,7 +279,13 @@ async def run_agui(request: Request) -> StreamingResponse:
             # always the first frame; the translator dedupes the pipeline's
             # own RUN_STARTED (whose stored ids differ on replay).
             yield encode_sse(translator.run_started_frame())
-            async for sse_frame in stream.frames():
+            if getattr(get_settings(), "foundry_diagnostic_evidence_enabled", False):
+                from ai.core.integrations.foundry.evidence_display import stream_projection
+
+                frames = stream.frames(project=stream_projection(principal, process_task))
+            else:
+                frames = stream.frames()
+            async for sse_frame in frames:
                 yield sse_frame
         finally:
             if not process_task.done():
@@ -293,7 +299,9 @@ async def run_agui(request: Request) -> StreamingResponse:
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "private, no-store"
+            if getattr(get_settings(), "foundry_diagnostic_evidence_enabled", False)
+            else "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },

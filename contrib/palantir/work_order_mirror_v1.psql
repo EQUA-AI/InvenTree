@@ -1,0 +1,204 @@
+-- Optional, offline installation source for DBA review. NOT a migration, startup hook or sync query.
+-- psql identifier variables: native_schema, policy_schema, view_owner, mirror_reader. Never run
+-- against an existing mirror schema. Use distinct, pre-approved roles: isolated NOLOGIN view
+-- owner (not a table owner), and an otherwise unprivileged dedicated login. Neither inherits
+-- other roles, bypasses RLS, owns the database, nor has schema CREATE/TEMP. No grants to the
+-- inventory connection, an application user, a writeback producer, or PUBLIC.
+--
+-- Contract of the protected POLICY INPUT VIEWS below: the authority materializes current
+-- native permissions, not requested scopes or application data. It must revoke/rotate its
+-- unique current policy_version (uuid) on every access/label/parent-backing change. Leases
+-- expire. Each group is a globally scoped directory ID, not a tenant-local role name. A Work
+-- group means all its members may view this work and its machine through native RBAC. An edge
+-- grant includes permission on BOTH the relationship and the anomaly. Reviewed display text
+-- is PII-cleared for approved_group_ids (text[]); those must include the WHOLE current Work
+-- audience. The source hash is bytea SHA-256 of
+-- the ORIGINAL field's UTF-8 bytes. Custom references and board statuses must also match the
+-- approved display exactly. No IAM tables, personnel, unreviewed strings or wildcard grants
+-- are inputs to the extraction role. Without those separate authorities installation must stop.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+-- The installer must not add Work access to an inventory/interactive/writer role. These
+-- role names identify pre-existing DBA-approved principals, never subjects supplied to sync.
+SELECT set_config('aimms_wo_install.reader', :'mirror_reader', true),
+       set_config('aimms_wo_install.owner', :'view_owner', true);
+DO $roles$
+DECLARE
+    reader oid := to_regrole(quote_ident(current_setting('aimms_wo_install.reader')));
+    projector oid := to_regrole(quote_ident(current_setting('aimms_wo_install.owner')));
+    role_id oid;
+BEGIN
+    IF reader IS NULL OR projector IS NULL OR reader = projector OR
+       NOT (SELECT rolcanlogin FROM pg_roles WHERE oid=reader) OR
+       (SELECT rolcanlogin FROM pg_roles WHERE oid=projector) THEN
+        RAISE EXCEPTION 'Distinct dedicated login reader and non-login projection owner required';
+    END IF;
+    FOREACH role_id IN ARRAY ARRAY[reader, projector] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles u WHERE u.oid=role_id AND
+                   (u.rolsuper OR u.rolbypassrls OR u.rolcreaterole OR u.rolcreatedb OR u.rolreplication)) OR
+           EXISTS (SELECT 1 FROM pg_roles u WHERE u.oid<>role_id AND pg_has_role(role_id,u.oid,'MEMBER')) OR
+           EXISTS (SELECT 1 FROM pg_roles u WHERE u.oid<>role_id AND NOT u.rolsuper
+                   AND pg_has_role(u.oid,role_id,'MEMBER')) OR
+           EXISTS (SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
+                   WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND f.prosecdef
+                     AND has_function_privilege(role_id,f.oid,'EXECUTE')) OR
+           has_database_privilege(role_id,current_database(),'CREATE,TEMPORARY') OR
+           EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema'
+                   AND (n.nspowner=role_id OR has_schema_privilege(role_id,n.oid,'CREATE'))) OR
+           EXISTS (SELECT 1 FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace
+                   WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND
+                    (r.relowner=role_id OR (r.relkind IN ('r','p','v','m','f') AND
+                     (has_any_column_privilege(role_id,r.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR
+                      has_table_privilege(role_id,r.oid,'DELETE,TRUNCATE,TRIGGER') OR
+                      CASE WHEN current_setting('server_version_num')::integer>=170000 THEN
+                          has_table_privilege(role_id,r.oid,'MAINTAIN') ELSE false END)) OR
+                     (r.relkind='S' AND has_sequence_privilege(role_id,r.oid,'SELECT,UPDATE,USAGE')))) THEN
+            RAISE EXCEPTION 'Pre-existing or inherited authority is not a dedicated mirror principal';
+        END IF;
+    END LOOP;
+END;
+$roles$;
+CREATE SCHEMA aimms_wo_mirror AUTHORIZATION :"view_owner";
+REVOKE ALL ON SCHEMA aimms_wo_mirror FROM PUBLIC;
+GRANT USAGE ON SCHEMA :"native_schema", :"policy_schema" TO :"view_owner";
+GRANT SELECT (id, machine_id, reference, work_order_type, priority, title,
+              affected_component, affected_component_ref, lifecycle_status, lifecycle_version,
+              status, is_active, created_at, updated_at, actual_started_at, actual_completed_at,
+              corrective_origin_kind) ON :"native_schema".tasks_workorder TO :"view_owner";
+GRANT SELECT (id, client_id) ON :"native_schema".assets_assetmachine TO :"view_owner";
+GRANT SELECT (id, active) ON :"native_schema".assets_client TO :"view_owner";
+GRANT SELECT (id, machine_id, work_order_id) ON :"native_schema".assets_machineanomaly TO :"view_owner";
+GRANT SELECT (reader_role, environment, inventory_snapshot_id, policy_version, valid_from, valid_until)
+    ON :"policy_schema".wo_mirror_lease TO :"view_owner";
+GRANT SELECT (reader_role, policy_version, client_id, machine_id, group_id)
+    ON :"policy_schema".wo_mirror_machine_group TO :"view_owner";
+GRANT SELECT (reader_role, policy_version, client_id, machine_id, work_order_id, group_id)
+    ON :"policy_schema".wo_mirror_work_group TO :"view_owner";
+GRANT SELECT (reader_role, policy_version, client_id, machine_id, work_order_id, anomaly_id, group_id)
+    ON :"policy_schema".wo_mirror_anomaly_group TO :"view_owner";
+GRANT SELECT (reader_role, policy_version, client_id, machine_id, work_order_id,
+              field_name, source_sha256, display_value, approved_group_ids) ON :"policy_schema".wo_mirror_label TO :"view_owner";
+SET LOCAL ROLE :"view_owner";
+
+CREATE VIEW aimms_wo_mirror.context_v1 WITH (security_barrier=true) AS
+SELECT h.environment, h.inventory_snapshot_id, h.policy_version, h.valid_until
+FROM (
+    SELECT l.environment, l.inventory_snapshot_id, l.policy_version, l.valid_until, count(*) OVER () AS active_leases
+    FROM :"policy_schema".wo_mirror_lease AS l
+    WHERE l.reader_role = SESSION_USER AND l.valid_from <= transaction_timestamp()
+      AND transaction_timestamp() < l.valid_until
+) AS h
+WHERE h.active_leases = 1 AND h.policy_version IS NOT NULL AND isfinite(h.valid_until)
+  AND h.environment COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+  AND h.inventory_snapshot_id COLLATE "C" ~ '^[0-9a-f]{32}$';
+
+-- The same group must independently qualify on BOTH permissions. No work role from machine
+-- access, no machine authority from customer-attributed or unassigned Work. Do not filter out
+-- closed/inactive orders or inactive machines. A cap+1 sentinel refuses rather than truncates.
+CREATE VIEW aimms_wo_mirror.population_v1 WITH (security_barrier=true) AS
+SELECT w.id AS work_order_id, m.id AS machine_id, m.client_id, h.policy_version, scope.groups
+FROM :"native_schema".tasks_workorder AS w
+JOIN :"native_schema".assets_assetmachine AS m ON m.id = w.machine_id
+JOIN :"native_schema".assets_client AS c ON c.id = m.client_id AND c.active
+CROSS JOIN aimms_wo_mirror.context_v1 AS h
+CROSS JOIN LATERAL (
+    SELECT ARRAY(
+        SELECT DISTINCT CASE WHEN wg.group_id COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+                             THEN wg.group_id COLLATE "C" END AS gid
+        FROM :"policy_schema".wo_mirror_work_group AS wg
+        WHERE wg.reader_role = SESSION_USER AND wg.policy_version = h.policy_version
+          AND wg.client_id = m.client_id AND wg.machine_id = m.id AND wg.work_order_id = w.id
+          AND EXISTS (
+              SELECT 1 FROM :"policy_schema".wo_mirror_machine_group AS mg
+              WHERE mg.reader_role = SESSION_USER AND mg.policy_version = wg.policy_version
+                AND mg.client_id = m.client_id AND mg.machine_id = m.id
+                AND mg.group_id COLLATE "C" = wg.group_id COLLATE "C"
+          )
+        ORDER BY gid LIMIT 65
+    ) AS groups
+) AS scope
+WHERE cardinality(scope.groups) > 0;
+
+CREATE VIEW aimms_wo_mirror.projected_v1 WITH (security_barrier=true) AS
+SELECT p.work_order_id, p.machine_id, p.client_id, p.groups AS allowed_group_ids,
+       CASE WHEN w.reference IS NULL OR w.reference = '' THEN w.reference
+            WHEN w.reference COLLATE "C" = 'WO-' || lpad(w.id::text, greatest(6, length(w.id::text)), '0')
+            THEN w.reference WHEN lab.ref COLLATE "C" = w.reference COLLATE "C" THEN lab.ref END AS reference,
+       CASE WHEN w.work_order_type COLLATE "C" IN ('corrective','preventive','inspection','calibration','other')
+            THEN w.work_order_type END AS work_order_type,
+       CASE WHEN w.priority COLLATE "C" IN ('low','medium','high') THEN w.priority END AS priority,
+       lab.title AS title, lab.component AS affected_component, lab.component_ref AS affected_component_ref,
+       CASE WHEN w.lifecycle_status COLLATE "C" IN
+            ('draft','planned','ready','in_progress','on_hold','verifying','completed','canceled')
+            THEN w.lifecycle_status END AS lifecycle_status,
+       w.lifecycle_version,
+       CASE WHEN w.status COLLATE "C" IN ('backlog','in-progress','review','done') THEN w.status
+            WHEN lab.legacy COLLATE "C" = w.status COLLATE "C" THEN lab.legacy END AS legacy_status,
+       w.is_active, w.created_at, w.updated_at, w.actual_started_at, w.actual_completed_at,
+       CASE WHEN w.corrective_origin_kind COLLATE "C" IN ('','recurrence','routine_finding')
+            THEN w.corrective_origin_kind END AS corrective_origin_kind,
+       ARRAY(
+           SELECT a.id FROM :"native_schema".assets_machineanomaly AS a
+           WHERE a.work_order_id = w.id AND a.machine_id = p.machine_id
+             AND NOT EXISTS (
+                 SELECT 1 FROM unnest(p.groups) AS g(gid) WHERE NOT EXISTS (
+                     SELECT 1 FROM :"policy_schema".wo_mirror_anomaly_group AS ag
+                     WHERE ag.reader_role = SESSION_USER AND ag.policy_version = p.policy_version
+                       AND ag.client_id = p.client_id AND ag.machine_id = p.machine_id
+                       AND ag.work_order_id = w.id AND ag.anomaly_id = a.id AND ag.group_id COLLATE "C" = g.gid
+                 )
+             )
+           ORDER BY a.id LIMIT 1025
+       ) AS linked_anomaly_ids
+FROM aimms_wo_mirror.population_v1 AS p
+JOIN :"native_schema".tasks_workorder AS w ON w.id = p.work_order_id AND w.machine_id = p.machine_id
+LEFT JOIN LATERAL (
+    SELECT CASE WHEN count(*) FILTER (WHERE k = 'reference') = 1 THEN max(v) FILTER (WHERE k = 'reference') END AS ref,
+           CASE WHEN count(*) FILTER (WHERE k = 'title') = 1 THEN max(v) FILTER (WHERE k = 'title') END AS title,
+           CASE WHEN count(*) FILTER (WHERE k = 'affectedComponent') = 1 THEN max(v) FILTER (WHERE k = 'affectedComponent') END AS component,
+           CASE WHEN count(*) FILTER (WHERE k = 'affectedComponentRef') = 1 THEN max(v) FILTER (WHERE k = 'affectedComponentRef') END AS component_ref,
+           CASE WHEN count(*) FILTER (WHERE k = 'legacyStatus') = 1 THEN max(v) FILTER (WHERE k = 'legacyStatus') END AS legacy
+    FROM (
+        SELECT l.field_name COLLATE "C" AS k, l.display_value COLLATE "C" AS v
+        FROM :"policy_schema".wo_mirror_label AS l
+        WHERE l.reader_role = SESSION_USER AND l.policy_version = p.policy_version
+          AND l.client_id = p.client_id AND l.machine_id = p.machine_id AND l.work_order_id = w.id
+          AND l.approved_group_ids COLLATE "C" @> p.groups
+          AND l.display_value COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9 _().-]{0,95}$'
+          AND length(l.display_value) <= CASE l.field_name COLLATE "C"
+              WHEN 'reference' THEN 32 WHEN 'legacyStatus' THEN 32 WHEN 'affectedComponentRef' THEN 64
+              WHEN 'affectedComponent' THEN 96 WHEN 'title' THEN 96 ELSE 0 END
+          AND l.source_sha256 = sha256(convert_to(CASE l.field_name COLLATE "C"
+              WHEN 'reference' THEN w.reference WHEN 'legacyStatus' THEN w.status WHEN 'title' THEN w.title
+              WHEN 'affectedComponent' THEN w.affected_component WHEN 'affectedComponentRef' THEN w.affected_component_ref
+          END, 'UTF8'))
+    ) AS reviewed
+) AS lab ON true
+-- A malformed/over-cap effective audience must not reveal optional fields even via direct
+-- view SELECT. Its PK remains in population_v1 so the producer refuses the ENTIRE cut.
+WHERE cardinality(p.groups) BETWEEN 1 AND 64 AND array_position(p.groups, NULL) IS NULL;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA aimms_wo_mirror FROM PUBLIC;
+-- Fail rather than silently inheriting any principal's customized default read/write grants.
+-- All three views and this schema are new; never revoke privileges on a shared existing object.
+DO $audit$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) acl
+               WHERE n.nspname = 'aimms_wo_mirror' AND acl.grantee <> n.nspowner)
+       OR EXISTS (SELECT 1 FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace
+                  CROSS JOIN LATERAL aclexplode(r.relacl) acl WHERE n.nspname='aimms_wo_mirror'
+                  AND acl.grantee <> r.relowner) THEN
+        RAISE EXCEPTION 'Unreviewed default privileges on mirror schema';
+    END IF;
+END;
+$audit$;
+GRANT USAGE ON SCHEMA aimms_wo_mirror TO :"mirror_reader";
+GRANT SELECT (environment, inventory_snapshot_id, policy_version, valid_until)
+    ON aimms_wo_mirror.context_v1 TO :"mirror_reader";
+GRANT SELECT (work_order_id) ON aimms_wo_mirror.population_v1 TO :"mirror_reader";
+GRANT SELECT (work_order_id, machine_id, client_id, allowed_group_ids, reference, work_order_type,
+              priority, title, affected_component, affected_component_ref, lifecycle_status, lifecycle_version,
+              legacy_status, is_active, created_at, updated_at, actual_started_at, actual_completed_at,
+              corrective_origin_kind, linked_anomaly_ids) ON aimms_wo_mirror.projected_v1 TO :"mirror_reader";
+COMMIT;

@@ -5,7 +5,23 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from integration_state.capture import capture_is_installed, install_capture, uninstall_capture
 from integration_state.shared_migration_operations import guard_shared_state
+
+
+def suspend_sqlite_capture(apps, schema_editor):
+    """A SQLite table remake briefly removes the targets of the 0002 triggers."""
+    connection = schema_editor.connection
+    if connection.vendor == 'sqlite':
+        if not connection.in_atomic_block or not capture_is_installed(connection):
+            raise RuntimeError('Expected atomic migration and intact placement capture')
+        uninstall_capture(connection)
+
+
+def restore_sqlite_capture(apps, schema_editor):
+    """Restore exactly the same owned definitions before the transaction commits."""
+    if schema_editor.connection.vendor == 'sqlite':
+        install_capture(schema_editor.connection)
 
 
 class Migration(migrations.Migration):
@@ -36,6 +52,7 @@ class Migration(migrations.Migration):
                 ('identity_digest', models.CharField(max_length=64)),
             ],
         ),
+        migrations.RunPython(suspend_sqlite_capture, restore_sqlite_capture),
         migrations.RemoveConstraint(
             model_name='sourcechange', name='integration_change_fences'
         ),
@@ -214,5 +231,6 @@ class Migration(migrations.Migration):
                 name='shared_native_aspect_reserved',
             ),
         ),
+        migrations.RunPython(restore_sqlite_capture, suspend_sqlite_capture),
         migrations.RunPython(migrations.RunPython.noop, guard_shared_state),
     ]

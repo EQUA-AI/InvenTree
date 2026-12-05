@@ -47,6 +47,21 @@ REGISTRY: tuple[FlagEntry, ...] = (
         ai_field='feature_voice_inventory_actions',
     ),
     FlagEntry(
+        'AIMMS_FOUNDRY_DIAGNOSTIC_EVIDENCE_ENABLED',
+        'bool',
+        False,
+        'ai',
+        ai_field='foundry_diagnostic_evidence_enabled',
+    ),
+    FlagEntry(
+        'AIMMS_FOUNDRY_DIAGNOSTIC_PAYLOAD_RETENTION_ENABLED',
+        'bool',
+        False,
+        'ai',
+        ai_field='foundry_diagnostic_payload_retention_enabled',
+        description='Reserved: no approved evidence payload store',
+    ),
+    FlagEntry(
         'FEATURE_VOICE_CLOSEOUT', 'bool', False, 'ai', ai_field='feature_voice_closeout'
     ),
     FlagEntry(
@@ -247,6 +262,38 @@ REGISTRY: tuple[FlagEntry, ...] = (
         description='IANA timezone for analytics time buckets; empty = TIME_ZONE',
     ),
     FlagEntry(
+        'AIMMS_VERIFIED_FINDINGS_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_verified_findings_enabled',
+        description='Human-only native closeout attestations and verified prior findings',
+    ),
+    FlagEntry(
+        'AIMMS_DIAGNOSTIC_AUDIT_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_diagnostic_audit_enabled',
+        description='Minimized turn receipts; requires a customer policy and expiry sweep',
+    ),
+    FlagEntry(
+        'AIMMS_DIAGNOSTIC_AUDIT_PURGE_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_diagnostic_audit_purge_enabled',
+        description='Expiry worker; keep on after disabling audit writes',
+    ),
+    FlagEntry(
+        'AIMMS_DIAGNOSTIC_AUDIT_POLICIES',
+        'str',
+        '',
+        'django',
+        config_key='aimms_diagnostic_audit_policies',
+        description='Explicit per-client audit policy JSON; no default customer or retention',
+    ),
+    FlagEntry(
         'AIMMS_CLOSEOUT_EXTRACTION_ENABLED',
         'bool',
         False,
@@ -367,6 +414,14 @@ REGISTRY: tuple[FlagEntry, ...] = (
         description='Comma-separated rule codes; empty enables nothing',
     ),
     FlagEntry(
+        'AIMMS_LIVE_TELEMETRY_SSE_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_live_telemetry_sse_enabled',
+        description='Display-only signed latest-state ingress and session-scoped machine stream',
+    ),
+    FlagEntry(
         'AIMMS_RECORDED_TELEMETRY_AS_LIVE',
         'bool',
         True,
@@ -412,6 +467,22 @@ REGISTRY: tuple[FlagEntry, ...] = (
             'summaries at /api/integrations/foundry/notifications/ and place '
             'them in the notification feed; off answers 404'
         ),
+    ),
+    FlagEntry(
+        'AIMMS_FOUNDRY_ANOMALY_UPSERT_ENABLED',
+        'bool',
+        False,
+        'django',
+        config_key='aimms_foundry_anomaly_upsert_enabled',
+        description='Accept signed threshold decisions only for explicitly enrolled producers and authoritative sources',
+    ),
+    FlagEntry(
+        'AIMMS_FOUNDRY_ANOMALY_KEY_RESOLVER',
+        'str',
+        None,
+        'django',
+        config_key='aimms_foundry_anomaly_key_resolver',
+        description='Trusted purpose-aware credential lookup; unset denies every anomaly signature',
     ),
     FlagEntry(
         'AIMMS_ATTACHMENT_RAG_ENABLED',
@@ -763,6 +834,13 @@ REGISTRY: tuple[FlagEntry, ...] = (
         True,
         'ai',
         ai_field='feature_entity_manifest',
+    ),
+    FlagEntry(
+        'FEATURE_CHAT_PRESENTATION',
+        'bool',
+        True,
+        'ai',
+        ai_field='feature_chat_presentation',
     ),
     FlagEntry(
         'FEATURE_MEDIA_EVIDENCE', 'bool', True, 'ai', ai_field='feature_media_evidence'

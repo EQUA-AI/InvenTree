@@ -124,6 +124,15 @@ async def build_canonical(service: NormalizedTurnService, run: TurnRun) -> dict[
             emitter=run.emitter,
             locale=getattr(run.trusted_context, "locale", "en"),
         )
+    from ai.core.integrations.foundry.evidence_scope import enabled as diagnostic_evidence_enabled
+
+    if diagnostic_evidence_enabled():
+        from ai.core.workflows.wf1_diagnostics import scoped_anomaly_requested
+
+        if scoped_anomaly_requested(run, pinned_workflow):
+            from ai.core.reasoning.luna_diagnostics import scoped_anomaly_turn
+
+            return await scoped_anomaly_turn(service, run)
     topology = await _topology_gate(service, run)
     if topology is not None:
         # M1 PR H (plan §9.4 Q73): a topological question with no published

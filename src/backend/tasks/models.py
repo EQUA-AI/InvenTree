@@ -872,6 +872,7 @@ from tasks.procedure_models import (  # noqa: F401
     WorkOrderStepExecution,
 )
 from tasks.report_models import AcceptedCloseoutReport, CaptureOriginal  # noqa: F401
+from tasks.diagnostic_models import DiagnosticTurnAudit, VerifiedTechnicianFinding  # noqa: F401
 from tasks.time_models import WorkDowntime, WorkTimeInterval  # noqa: F401
 from tasks.workorder_models import (  # noqa: F401
     WorkHandover,

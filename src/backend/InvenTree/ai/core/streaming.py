@@ -244,7 +244,7 @@ class SSEEventStream:
         # Signal end of stream
         await self._queue.put(None)
 
-    async def events(self) -> AsyncIterator[str]:
+    async def events(self, *, project=None) -> AsyncIterator[str]:
         """
         Yield SSE-formatted events.
         """
@@ -257,6 +257,8 @@ class SSEEventStream:
                     event = await asyncio.wait_for(self._queue.get(), timeout=15.0)
                     if event is None:
                         break
+                    if project is not None:
+                        event = await project(event)
                     yield event.to_sse()
                 except TimeoutError:
                     # Send keepalive comment to prevent connection timeout

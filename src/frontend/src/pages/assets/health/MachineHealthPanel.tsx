@@ -13,7 +13,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { IconInfoCircle } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { RefreshAction } from '../../../components/buttons/RefreshAction';
 import monitoring from '../monitoring.module.css';
@@ -45,6 +45,10 @@ import { HealthQuerySection } from './HealthQuerySection';
 import { HealthSourceStatusTable } from './HealthSourceStatus';
 import { HealthSummaryPanel } from './HealthSummary';
 import classes from './HealthSummary.module.css';
+import {
+  MachineLiveReadings,
+  useMachineLiveTelemetry
+} from './MachineLiveReadings';
 import { MachineRecordedReplay } from './MachineRecordedReplay';
 import { MonitoringContinuityNotice } from './MonitoringContinuity';
 import { RetainedHealthEvidence } from './RetainedHealthEvidence';
@@ -53,6 +57,63 @@ import { SignalTable } from './SignalTable';
 import { SignalTrendChart } from './SignalTrendChart';
 import { focusAlarm } from './alarmFocus';
 import { AlarmNoteModal } from './mimic/AlarmNoteModal';
+
+let nextHistoryReader = 0;
+
+// A live snapshot does not change the native REST rows, their selection or
+// their clock. The table still observes its own independent trends query.
+const MappedSignalTable = memo(SignalTable);
+
+/** A denied live session never reuses a previous actor's REST cache. Native REST grants its own read. */
+function ReauthorizedTrend({ machineId }: { machineId: number }) {
+  const api = useApi();
+  const [reader] = useState(() => ++nextHistoryReader);
+  const [selected, select] = useState<string | null>(null);
+  const signals = useQuery<MachineSignal[]>({
+    queryKey: ['live-denial-history', machineId, reader],
+    queryFn: async ({ signal }) => {
+      const r = await api.get(
+        apiUrl(ApiEndpoints.machine_health_signals, machineId),
+        {
+          signal,
+          headers: { 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' }
+        }
+      );
+      if (signal.aborted || r.status !== 200 || !Array.isArray(r.data?.results))
+        throw new Error('History not available');
+      return r.data.results;
+    },
+    gcTime: 0,
+    staleTime: 0,
+    initialData: undefined,
+    placeholderData: undefined,
+    retry: false,
+    refetchInterval: (q) => (q.state.status === 'success' ? 15_000 : false),
+    refetchIntervalInBackground: false
+  });
+  if (
+    !signals.isSuccess ||
+    signals.fetchStatus !== 'idle' ||
+    signals.isPlaceholderData
+  )
+    return null;
+  const active = signals.data.some((s) => String(s.binding_id) === selected)
+    ? selected
+    : signals.data[0]?.binding_id;
+  return (
+    <Stack gap='xs'>
+      <Title order={4}>{t`Trend history`}</Title>
+      <SignalTrendChart
+        machineId={machineId}
+        signals={signals.data}
+        bindingId={active == null ? null : String(active)}
+        onBindingChange={select}
+        liveFallback
+        fallbackReader={reader}
+      />
+    </Stack>
+  );
+}
 
 /**
  * Machine Health blade.
@@ -97,29 +158,35 @@ export function MachineHealthPanel({
   useEffect(() => {
     if (linkedBinding !== null) setSelectedBinding(linkedBinding);
   }, [linkedBinding]);
-  const selectBinding = (value: string | null) => {
-    setSelectedBinding(value);
-    if (linkedBinding !== null)
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          if (value) next.set('binding', value);
-          else next.delete('binding');
-          return next;
-        },
-        { replace: true }
-      );
-  };
+  const selectBinding = useCallback(
+    (value: string | null) => {
+      setSelectedBinding(value);
+      if (linkedBinding !== null)
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            if (value) next.set('binding', value);
+            else next.delete('binding');
+            return next;
+          },
+          { replace: true }
+        );
+    },
+    [linkedBinding, setParams]
+  );
   const [evidenceToken, setEvidenceToken] = useState(0);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const evidenceHeading = useRef<HTMLHeadingElement>(null);
   const evidenceTrigger = useRef<HTMLElement | null>(null);
-  const inspectSignal = (binding: number, trigger: HTMLElement) => {
-    selectBinding(String(binding));
-    evidenceTrigger.current = trigger;
-    setEvidenceOpen(true);
-    setEvidenceToken((token) => token + 1);
-  };
+  const inspectSignal = useCallback(
+    (binding: number, trigger: HTMLElement) => {
+      selectBinding(String(binding));
+      evidenceTrigger.current = trigger;
+      setEvidenceOpen(true);
+      setEvidenceToken((token) => token + 1);
+    },
+    [selectBinding]
+  );
   const [dismissing, setDismissing] = useState<MachineAnomaly | null>(null);
 
   const [acknowledging, setAcknowledging] = useState<number | null>(null);
@@ -144,8 +211,24 @@ export function MachineHealthPanel({
     }
   });
 
+  const capability =
+    summaryQuery.isSuccess && !summaryQuery.isPlaceholderData
+      ? summaryQuery.data.live_display
+      : undefined;
+  const live = useMachineLiveTelemetry(
+    machineId,
+    replayClientId,
+    capability?.machine === String(machineId) &&
+      capability.client === String(replayClientId)
+  );
+  const fallback =
+    live.data.status === 'reconnecting' || live.data.status === 'unavailable';
+
   const signalsQuery = useQuery<MachineSignal[]>({
     queryKey: ['machine-health-signals', machineId],
+    ...(fallback
+      ? { refetchInterval: 15_000, refetchIntervalInBackground: false }
+      : {}),
     queryFn: async () => {
       const response = await api.get(
         apiUrl(ApiEndpoints.machine_health_signals, machineId)
@@ -254,6 +337,17 @@ export function MachineHealthPanel({
   const signal = signals.find((row) => String(row.binding_id) === bindingId);
   const showAnomalies =
     anomaliesQuery.isError || !anomalyAssociationKnown || anomalies.length > 0;
+
+  if (live.data.status === 'denied') {
+    return (
+      <Stack>
+        <MachineLiveReadings data={live.data} retry={live.retry} />
+        {live.scope && (
+          <ReauthorizedTrend key={live.scope} machineId={machineId} />
+        )}
+      </Stack>
+    );
+  }
 
   return (
     <Stack
@@ -373,6 +467,7 @@ export function MachineHealthPanel({
         </Stack>
       </Paper>
 
+      <MachineLiveReadings data={live.data} retry={live.retry} />
       <Stack gap='sm'>
         <Group
           justify='space-between'
@@ -393,7 +488,7 @@ export function MachineHealthPanel({
           query={signalsQuery}
           title={t`Signal readings unavailable`}
         >
-          <SignalTable
+          <MappedSignalTable
             signals={signals}
             now={now}
             preferJustNow={summary ? recordedTelemetryAsLive(summary) : false}
@@ -411,6 +506,7 @@ export function MachineHealthPanel({
           <Title order={4}>{t`Trend`}</Title>
           <SignalTrendChart
             machineId={machineId}
+            liveFallback={fallback}
             inspectId={inspectId}
             signals={signals}
             bindingId={bindingId}

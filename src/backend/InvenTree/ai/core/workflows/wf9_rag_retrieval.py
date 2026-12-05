@@ -163,6 +163,21 @@ identifiers exactly as returned by the tools."""
             )
 
 
+def diagnostic_manual_pages(*, actor, machine_id, query):
+    """Local, retrieval-only WF9 entry. No model, external index or broad corpus.
+
+    The native reader verifies PDF bytes, indexed revision, exact-machine
+    applicability, recall policy and the current actor. Never return raw files,
+    instructions to an agent, a storage location or unmatched search snippets.
+    """
+    from ai.core.integrations.local_controlled_documents import search_local_manuals
+
+    return tuple(
+        (h["document_pk"], h["document_id"], h["revision"], h["source_sha256"], h["page"])
+        for h in search_local_manuals(user=actor, machine_id=machine_id, query=query, limit=3)
+    )
+
+
 def create_rag_retrieval_workflow() -> RagRetrievalWorkflow:
     """Create the internal retrieval-only workflow."""
     return RagRetrievalWorkflow()

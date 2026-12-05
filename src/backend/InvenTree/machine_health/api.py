@@ -14,11 +14,13 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
+from django.conf import settings
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.urls import include, path
 from django.utils import timezone
 
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from tasks.scope import ScopeError, enforce_machine_scope
@@ -37,6 +39,8 @@ from assets.models import AssetMachine
 from InvenTree.mixins import ListAPI
 
 from .connectors.webhook import WebhookAuthError, verify_delivery
+from .live_display_api import LiveDisplayRead
+from .live_display_push import live_display_push
 from .mimic_api import StationMimic
 from .replay_read_api import ReplayReadView
 from .serializers import (
@@ -107,7 +111,12 @@ class MachineHealthSummary(_MachineHealthView):
         """Return the machine's health summary."""
         machine = _machine(request, pk)
         data = health_summary(machine)
-        return Response(MachineHealthSummarySerializer(data).data)
+        result = MachineHealthSummarySerializer(data).data
+
+        if (getattr(settings, 'AIMMS_LIVE_TELEMETRY_SSE_ENABLED', False) is True
+                and isinstance(request.successful_authenticator, SessionAuthentication)):
+            result['live_display'] = {'client': str(machine.client_id), 'machine': str(machine.pk)}
+        return Response(result)
 
 
 class MachineHealthSignals(_MachineHealthView):
@@ -734,11 +743,14 @@ class HealthWebhookIngest(APIView):
 
 
 machine_health_api_urls = [
+    path('live/latest/', live_display_push, name='machine-health-live-push'),
     path('station/<int:pk>/mimic/', StationMimic.as_view(), name='station-mimic'),
     path(
         'machines/<int:pk>/health/',
         include([
             path('', MachineHealthSummary.as_view(), name='machine-health-summary'),
+            path('snapshot/', LiveDisplayRead.as_view(), name='machine-health-live-snapshot'),
+            path('stream/', LiveDisplayRead.as_view(stream=True), name='machine-health-live-stream'),
             path(
                 'recorded-replay/',
                 ReplayReadView.as_view(),

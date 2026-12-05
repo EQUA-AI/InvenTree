@@ -157,10 +157,12 @@ class Command(BaseCommand):
         sections.append(
             '// --- S49 /agui CUSTOM channels (ai.core.agui.translate) ---\n'
         )
-        from ai.core.agui.translate import CUSTOM_CHANNELS
+        from ai.core.agui.translate import CUSTOM_CHANNELS, EXTENSION_CHANNELS
 
         sections.append(
-            f'export type AimmsCustomChannel =\n  | {_ts_string_union(list(CUSTOM_CHANNELS))};\n'
+            f'export type AimmsCoreCustomChannel =\n  | {_ts_string_union(list(CUSTOM_CHANNELS))};\n'
+            f'export type AimmsExtensionChannel =\n  | {_ts_string_union(list(EXTENSION_CHANNELS))};\n'
+            'export type AimmsCustomChannel = AimmsCoreCustomChannel | AimmsExtensionChannel;\n'
         )
 
         sections.append('// --- Proposal rail (aichat.models) ---\n')

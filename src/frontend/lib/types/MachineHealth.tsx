@@ -52,6 +52,7 @@ export interface HealthSourceStatus {
 }
 
 export interface MachineHealthSummary {
+  live_display?: { client: string; machine: string };
   recorded_telemetry_as_live?: boolean;
   state: HealthState;
   /** False when no source is mapped: an empty state, not a healthy machine. */

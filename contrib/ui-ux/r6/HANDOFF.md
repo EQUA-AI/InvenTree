@@ -1,5 +1,20 @@
 # AIMMS R6 — start here (Claude Code / Copilot / Codex)
 
+## Verified findings in native Work Closeout — source only
+
+[P24 / D11: diagnostic evidence and human attestation](s6.md#verified-findings-in-native-work-closeout).
+The two headings identify different authors and different authority. Neither is a return-to-service
+approval. No new browser capture, human review or release is claimed; see the local capture matrix.
+
+## Companion live display — focused synthetic browser evidence
+
+P09 / D03, Machine Health screen 10: see the [S3 execution ledger](s3.md#companion-live-display).
+The original five-second zero-row check, native chart and independent REST reread passed at both
+widths on the local repair. The input also passed on isolated replay; Run 151's two original
+failures stand. A separate joined fixture traced a focused Retry button that received Enter but
+no activation from the old driver. Correct native key input recovered the existing button without
+a product keyboard handler. Parent integration, sealed retest and target-load acceptance remain open.
+
 ## Current task — commit and Azure release in progress
 
 User authorized committing the application fixes to `IOT-Merge` and deploying

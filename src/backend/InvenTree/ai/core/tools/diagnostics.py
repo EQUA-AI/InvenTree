@@ -18,11 +18,14 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
 from ai.core.auth import AIPrincipal
 from ai.core.tools.provider_schema import strict_provider_schema
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+if TYPE_CHECKING:
+    from tasks.services.verified_findings import PriorFinding
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +245,8 @@ class DiagnosticContext:
     focused_repair_packet_id: int | None = None
     prepared_inspection_requested: bool = False
     original_manual_passage_request: str = ""
+    # Populated only in the scoped, deterministic display. Never a model tool input.
+    verified_prior_findings: tuple["PriorFinding", ...] = ()
 
     def root_for(self, entity_type: str, entity_id: int) -> DiagnosticRecordRoot | None:
         """Return an exact trusted root without accepting browser relationships."""
@@ -253,6 +258,22 @@ class DiagnosticContext:
             ),
             None,
         )
+
+
+def bind_foundry_diagnostic_evidence(*, actor, selection, until):
+    """Two candidate IDs; authority and deadline are server-only captured values.
+
+    Bind only inside the deterministic WF1 report. Never advertise this reader
+    in the legacy tool tuple or send its projection to a language model.
+    """
+    from ai.core.integrations.foundry import evidence_client
+
+    async def get_foundry_diagnostic_evidence(machine_id: int, anomaly_id: int):
+        return await evidence_client.get_foundry_diagnostic_evidence(
+            machine_id, anomaly_id, actor=actor, selection=selection, until=until
+        )
+
+    return get_foundry_diagnostic_evidence
 
 
 def diagnostic_source_tool_allowed(name, context, root_id=None):

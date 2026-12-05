@@ -167,6 +167,17 @@ def get_current_principal() -> AIPrincipal | None:
     return principal_context.get()
 
 
+def current_ai_read_active(principal: AIPrincipal) -> bool:
+    """Cheap lifetime fence for sync work; not a replacement for reauthentication."""
+    captured = _authenticated_read.get()
+    return (
+        type(captured) is _AuthenticatedRead
+        and captured._active
+        and captured._principal is principal
+        and get_current_principal() is principal
+    )
+
+
 async def revalidate_current_ai_principal() -> AIPrincipal | None:
     """Reauthenticate only the currently live, real middleware invocation.
 
@@ -508,6 +519,26 @@ class AIBoundaryAuthMiddleware:
         if scope_type not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
+
+        # Hide the unapproved read even from anonymous callers while dark. Keep
+        # the normal session/bearer, origin and runtime boundary when enabled.
+        if scope_type == "http":
+            path = str(scope.get("path", "")).removeprefix(str(scope.get("root_path", "")))
+            bits = path.strip("/").split("/")
+            diagnostic_read = (
+                len(bits) == 5
+                and bits[0] == "threads"
+                and bits[2] == "turns"
+                and bool(bits[1])
+                and bool(bits[3])
+                and bits[4] == "diagnostic-evidence"
+            )
+            if diagnostic_read:
+                from ai.core.integrations.foundry.evidence_scope import enabled
+
+                if not enabled():
+                    await _http_error(send, 404, "not_found", "Not found")
+                    return
 
         headers = _headers(scope)
         _has_legacy_identity_claim(scope, headers)

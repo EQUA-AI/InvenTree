@@ -87,7 +87,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 # Configure logging.
@@ -721,8 +721,33 @@ async def _reject_unusable_work_focus(
         raise HTTPException(status_code=400, detail="work_focus_rejected") from None
 
 
+@app.get("/threads/{thread_id}/turns/{turn_id}/diagnostic-evidence", include_in_schema=False)
+async def diagnostic_evidence_view(thread_id: str, turn_id: str):
+    """Explicit reread, never a stored snapshot or bearer link."""
+    from ai.core.integrations.foundry.evidence_scope import enabled
+
+    headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+    if not enabled():
+        raise HTTPException(status_code=404, detail="Not found", headers=headers)
+    from ai.core.integrations.foundry.evidence_view import render
+
+    view = await render(_principal(), thread_id, turn_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="Not found", headers=headers)
+    return JSONResponse(
+        {
+            "evidence_status": view.evidence_status,
+            "message": view.message,
+            "expires_at_ms": view.expires_at_ms,
+            **({"finding_reference": view.finding_reference} if view.finding_reference else {}),
+            **({"feedback_ref": view.feedback_ref} if view.feedback_ref else {}),
+        },
+        headers=headers,
+    )
+
+
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(request: ChatRequest) -> ChatResponse | JSONResponse:
     """Adapt typed REST chat to the shared normalized turn service."""
 
     principal = _principal()
@@ -802,6 +827,28 @@ async def chat(request: ChatRequest) -> ChatResponse:
             detail=f"AI turn is {result.response_state}",
         )
 
+    if result.workflow_used == "scoped_diagnostic_evidence" and not result.replayed:
+        from ai.core.integrations.foundry.evidence_display import fresh_message
+        from ai.core.integrations.foundry.evidence_view import WITHHELD
+
+        # Transport-only copy. Never pass the report through repository,
+        # capture events, model recall, quota accounting, or canonical replay.
+        message = await fresh_message(principal, result)
+        if message == WITHHELD:
+            raise HTTPException(
+                status_code=404, detail="Not found", headers={"Cache-Control": "private, no-store"}
+            )
+        response = ChatResponse(
+            thread_id=result.thread_id,
+            message=message,
+            agent=result.agent,
+            workflow_used=result.workflow_used,
+            source_observation=result.source_observation,
+            focus=result.focus,
+            focus_version=result.focus_version,
+            focus_refresh_required=result.focus_refresh_required,
+        )
+        return JSONResponse(response.model_dump(mode="json"), headers={"Cache-Control":"private, no-store"})
     return ChatResponse(
         thread_id=result.thread_id,
         message=result.message,
@@ -880,10 +927,10 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
         stream = SSEEventStream(emitter, thread_id=thread_id)
         await stream.start()
 
-        async def process_in_background() -> None:
-            """Process in background."""
+        async def process_in_background():
+            """Return the committed reference for the optional live wire projection."""
             try:
-                await get_turn_service().process(
+                return await get_turn_service().process(
                     actor=principal,
                     thread_id=thread_id,
                     content=request.message,
@@ -996,7 +1043,15 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
         process_task = asyncio.create_task(process_in_background())
 
         try:
-            async for event_data in stream.events():
+            from ai.core.integrations.foundry.evidence_scope import enabled
+
+            if enabled():
+                from ai.core.integrations.foundry.evidence_display import stream_projection
+
+                events = stream.events(project=stream_projection(principal, process_task))
+            else:
+                events = stream.events()
+            async for event_data in events:
                 yield event_data
         finally:
             if not process_task.done():
@@ -1010,7 +1065,7 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "private, no-store" if getattr(get_settings(), "foundry_diagnostic_evidence_enabled", False) else "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },

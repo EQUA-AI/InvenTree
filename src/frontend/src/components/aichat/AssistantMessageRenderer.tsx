@@ -32,6 +32,8 @@ import { ContextUsedDisclosure } from './ContextUsedDisclosure';
 import { EntityChips } from './EntityChips';
 import { EvidenceChips } from './EvidenceChips';
 import { MarkdownMessage } from './MarkdownMessage';
+import { DiagnosticEvidencePanel } from './DiagnosticEvidencePanel';
+import { diagnosticTurn } from './diagnosticRef';
 import { RetrievalCoverage } from './RetrievalCoverage';
 import { SourceObservation } from './SourceObservation';
 import { WorkFocusChip } from './WorkFocusChip';
@@ -278,6 +280,19 @@ export function AssistantMessageRenderer({
   onQuestionAnswer?: (text: string) => Promise<boolean>;
   onRegenerate?: () => void;
 }>) {
+  const diagnostic =
+    message.role === 'assistant' && diagnosticTurn(message.content, threadId);
+  if (diagnostic && threadId) {
+    return (
+      <DiagnosticEvidencePanel
+        key={`${threadId}:${diagnostic}`}
+        threadId={threadId}
+        turnId={diagnostic}
+        aiHost={aiHost}
+        opening={message.diagnosticOpening}
+      />
+    );
+  }
   const isUser = message.role === 'user';
   const facts = (
     <>

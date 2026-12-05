@@ -87,6 +87,7 @@ import { WorkOrderProblemPanel } from '../../maintenance/workorders/components/W
 import { WorkOrderSafetyReadiness } from '../../maintenance/workorders/components/WorkOrderSafetyReadiness';
 import { AcceptedReport, AcceptedReportLinks } from './AcceptedReport';
 import { CloseoutPanel, WorkCloseoutReadings } from './CloseoutPanel';
+import { VerifiedFindingPanel } from './VerifiedFindingPanel';
 import { WorkAttachmentResource } from './WorkAttachmentResource';
 import { WorkMaterialsPanel } from './WorkMaterialsPanel';
 import { WorkPanelNavigation } from './WorkPanelNavigation';
@@ -659,6 +660,10 @@ function WorkOrderWorkspace({
       label: t`Closeout`,
       content: (
         <Stack gap='md'>
+          {workOrder.verified_findings_enabled &&
+            workOrder.structured_closeout && (
+              <VerifiedFindingPanel workId={workOrder.id} />
+            )}
           {workOrder.structured_closeout && (
             <AcceptedReport
               workId={workOrder.id}

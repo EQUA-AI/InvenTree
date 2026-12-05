@@ -322,6 +322,9 @@ def get_ruleset_ignore() -> list[str]:
         'aichat_chatmessage',
         'aichat_chatthread',
         'aichat_chatturn',
+        # Internal consent/attestation records; only scoped native services expose them.
+        'tasks_diagnosticturnaudit',
+        'tasks_verifiedtechnicianfinding',
         'aichat_controlleddocument',
         'aichat_messagefeedback',
         'aichat_retrievalmiss',
@@ -348,6 +351,10 @@ def get_ruleset_ignore() -> list[str]:
         'foundry_notifications_foundrynotificationproducer',
         'foundry_notifications_foundrynotificationproducer_allowed_machines',
         'foundry_notifications_foundryshadownotification',
+        # Anomaly receiver/registration only; no generic user roles or API grants.
+        'foundry_notifications_foundryanomalyproducer',
+        'foundry_notifications_foundryanomalyproducer_allowed_machines',
+        'foundry_notifications_foundryanomalydeliveryreceipt',
         'part_partcandidateevaluation',
         'part_partverificationcommand',
         'part_partverificationdecision',

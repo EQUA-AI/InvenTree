@@ -87,6 +87,8 @@ class ReceiverError(exceptions.APIException):
 class FoundryNotificationReceiver(APIView):
     """Receive one Foundry SHADOW threshold-candidate summary."""
 
+    enabled_setting = 'AIMMS_FOUNDRY_NOTIFICATIONS_ENABLED'
+    read_body = staticmethod(read_bounded_body)
     authentication_classes = [FoundryProducerAuthentication]
     permission_classes = [IsFoundryProducer]
     throttle_classes = [ProducerRateThrottle]
@@ -95,10 +97,10 @@ class FoundryNotificationReceiver(APIView):
     def initial(self, request, *args, **kwargs):
         """Do no work at all unless the development flag is on."""
         self.correlation_id = uuid.uuid4().hex
-        if getattr(settings, 'AIMMS_FOUNDRY_NOTIFICATIONS_ENABLED', False) is not True:
+        if getattr(settings, self.enabled_setting, False) is not True:
             raise exceptions.NotFound()
         # Bound the body before authentication reads it for the signature.
-        read_bounded_body(request)
+        self.read_body(request)
         return super().initial(request, *args, **kwargs)
 
     def post(self, request):

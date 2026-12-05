@@ -115,9 +115,27 @@ def _secrets_for(producer) -> list[str]:
     return secrets
 
 
-def read_bounded_body(request) -> bytes:
-    """Read the raw body only if it is within the limit."""
+def read_bounded_body(request, *, bounded_stream=False) -> bytes:
+    """Read the exact signed bytes. New ingress also caps the physical stream read."""
     django_request = request._request
+    if bounded_stream:
+        if hasattr(django_request, '_foundry_bounded_body'):
+            return django_request._foundry_bounded_body
+        length = django_request.META.get('CONTENT_LENGTH')
+        if length not in (None, '') and (
+            not re.fullmatch(r'[0-9]{1,12}', str(length))
+            or int(length) > MAX_BODY_BYTES
+        ):
+            raise BodyTooLarge()
+        body = (
+            django_request._body
+            if hasattr(django_request, '_body')
+            else django_request.read(MAX_BODY_BYTES + 1)
+        )
+        if len(body) > MAX_BODY_BYTES:
+            raise BodyTooLarge()
+        django_request._foundry_bounded_body = body
+        return body
     try:
         declared = int(django_request.META.get('CONTENT_LENGTH') or 0)
     except ValueError:
@@ -133,10 +151,24 @@ def read_bounded_body(request) -> bytes:
 class FoundryProducerAuthentication(authentication.BaseAuthentication):
     """Authenticate a producer from its signature over the exact raw body."""
 
-    def authenticate(self, request):
-        """Return ``(principal, None)`` or raise; never falls through to anonymous."""
+    principal_class = FoundryProducerPrincipal
+    read_body = staticmethod(read_bounded_body)
+    secrets_for = staticmethod(_secrets_for)
+    fixed_rotation_work = False
+
+    @staticmethod
+    def lookup_producer(key):
+        """Select only the SHADOW registry here; other purposes must supply their own."""
         from foundry_notifications.models import FoundryNotificationProducer
 
+        return FoundryNotificationProducer.objects.filter(key=key, active=True).first()
+
+    def authenticate(self, request):
+        """Return ``(principal, None)`` or raise; never falls through to anonymous."""
+        return self.check_signature(request, self.lookup_producer), None
+
+    def check_signature(self, request, lookup):
+        """Verify the exact request against the producer selected by this endpoint."""
         meta = request._request.META
         key = meta.get(PRODUCER_HEADER, '')
         signature = meta.get(SIGNATURE_HEADER, '')
@@ -156,21 +188,23 @@ class FoundryProducerAuthentication(authentication.BaseAuthentication):
         if abs(time.time() - float(timestamp)) > REPLAY_WINDOW_SECONDS:
             raise ProducerAuthFailed('TIMESTAMP_OUT_OF_WINDOW')
 
-        body = read_bounded_body(request)
-
-        producer = FoundryNotificationProducer.objects.filter(
-            key=key, active=True
-        ).first()
+        body = self.read_body(request)
+        producer = lookup(key)
         # An unknown producer and a bad signature are indistinguishable.
-        secrets = _secrets_for(producer) if producer is not None else []
+        secrets = self.secrets_for(producer) if producer is not None else []
         matched = False
-        for secret in secrets or ['\0' * MIN_SECRET_LENGTH]:
+        slots = MAX_SECRET_REFS if self.fixed_rotation_work else max(1, len(secrets))
+        for index in range(slots):
+            enrolled = index < len(secrets)
+            secret = secrets[index] if enrolled else '\0' * MIN_SECRET_LENGTH
             candidate = expected_signature(secret, timestamp, body)
-            matched = hmac.compare_digest(candidate, signature) or matched
+            matched = (
+                hmac.compare_digest(candidate, signature) and enrolled
+            ) or matched
         if producer is None or not secrets or not matched:
             raise ProducerAuthFailed('SIGNATURE_INVALID')
 
-        return (FoundryProducerPrincipal(producer, delivery_id), None)
+        return self.principal_class(producer, delivery_id)
 
     def authenticate_header(self, request):
         """Make DRF answer 401, not 403, when authentication fails."""

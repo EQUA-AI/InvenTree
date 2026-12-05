@@ -250,7 +250,7 @@ class Command(BaseCommand):
                         # left in a group would still be counted as a detector
                         # that could have corroborated, and never can.
                         binding.vote_group, binding.vote_minimum = '', None
-                        binding.save(update_fields=[*BOUNDS, *VOTE_FIELDS])
+                        binding.save(update_fields=[*BOUNDS, *VOTE_FIELDS, 'updated_at'])
                         disarmed += 1
                         report.append(
                             f'  disarmed {binding.external_key}: now excluded'
@@ -284,7 +284,7 @@ class Command(BaseCommand):
                             if field.name not in (*BOUNDS, *VOTE_FIELDS)
                         ]
                     )
-                    binding.save(update_fields=[*BOUNDS, *VOTE_FIELDS])
+                    binding.save(update_fields=[*BOUNDS, *VOTE_FIELDS, 'updated_at'])
                     applied += 1
 
                 report.append(

@@ -89,6 +89,10 @@ async def enrich_canonical(
 ) -> CanonicalTurn:
     """Run the post-execution seams that mutate the canonical, in order."""
 
+    if canonical.get("workflow_used") == "scoped_diagnostic_evidence":
+        # This read-only rail emits and persists ONLY a reference. Never attach
+        # other source packs, tools, proposals, evidence sets or generated text.
+        return canonical
     # S22 arming choke point: a producer proposed a question via the
     # promotion ContextVar; the turn service owns the invariants, so
     # the record save, the persisted QUESTION event, and the canonical
@@ -274,6 +278,20 @@ async def complete(
     finalized = await persist_terminal(
         service, run, canonical, state=response_state, output_content=message
     )
+    root = (
+        run.extras.pop("p6_audit_root", None)
+        if canonical.get("workflow_used") == "scoped_diagnostic_evidence"
+        else None
+    )
+    if root is not None and response_state == TurnState.COMPLETE:
+        from ai.core.auth import revalidate_current_ai_principal
+        from tasks.services.diagnostic_audit import begin
+
+        try:
+            if await revalidate_current_ai_principal() is run.actor:
+                await service._call_sync(begin, run.actor, root, run.turn.pk)
+        except Exception:
+            logger.warning("Diagnostic audit initiation unavailable", exc_info=False)
     return finalized, message, response_state
 
 
